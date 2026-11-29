@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tech Learning Daily — 同じ ORDER BY name なのに、なぜ手元と本番で並び順が変わるのか？</title>
-  <meta name="description" content="文字列の大小は DB 作成時に固定される collation が決める。C はバイト順、en_US は OS のロケール規則で、OS 更新で規則が変わればインデックスとずれる。">
+  <title>Tech Learning Daily — 除外リストに NULL が 1 つ混じっただけなのに、なぜ NOT IN の結果は 0 件になるのか？</title>
+  <meta name="description" content="SQL は true・false・unknown の三値論理で動き、WHERE は true の行だけを返す。NULL を含む NOT IN は true になり得ないため 0 件になる。NOT EXISTS と IS DISTINCT FROM で避けられる。">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Tech Learning Daily">
-  <meta property="og:title" content="Tech Learning Daily — 同じ ORDER BY name なのに、なぜ手元と本番で並び順が変わるのか？">
-  <meta property="og:description" content="文字列の大小は DB 作成時に固定される collation が決める。C はバイト順、en_US は OS のロケール規則で、OS 更新で規則が変わればインデックスとずれる。">
+  <meta property="og:title" content="Tech Learning Daily — 除外リストに NULL が 1 つ混じっただけなのに、なぜ NOT IN の結果は 0 件になるのか？">
+  <meta property="og:description" content="SQL は true・false・unknown の三値論理で動き、WHERE は true の行だけを返す。NULL を含む NOT IN は true になり得ないため 0 件になる。NOT EXISTS と IS DISTINCT FROM で避けられる。">
   <meta property="og:url" content="https://tech-learn.kaion-lab.com/">
   <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -22,7 +22,7 @@
   <div class="container">
     <header>
       <h1>Tech Learning Daily</h1>
-      <div class="date">2026-11-28 (Sat) — 第 134 号</div>
+      <div class="date">2026-11-29 (Sun) — 第 135 号</div>
       <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
     </header>
 
@@ -32,132 +32,149 @@
         <span class="difficulty">🌿 基礎</span>
         <span class="read-time">⏱ 約 7 分</span>
       </div>
-      <h2 class="article-title">同じ ORDER BY name なのに、なぜ手元と本番で並び順が変わるのか？</h2>
-      <p class="lead">ユーザー一覧を <code>ORDER BY name</code> で並べ、テストも手元の画面も問題なかった。ところが本番では <code>apple</code> と <code>Banana</code> の順番が逆になっている。SQL は 1 文字も変えていないのに、結果を決めたのは誰なのだろうか。</p>
+      <h2 class="article-title">除外リストに NULL が 1 つ混じっただけなのに、なぜ NOT IN の結果は 0 件になるのか？</h2>
+      <p class="lead">「退会ユーザーを除いた会員一覧」を <code>WHERE id NOT IN (SELECT user_id FROM withdrawals)</code> で書いた。昨日まで動いていたのに、今朝から 1 件も返らない。調べると <code>withdrawals.user_id</code> に NULL の行が 1 つ入っただけだった。除外リストが 1 行増えただけで、なぜ全員が消えるのだろうか。</p>
 
       <div class="tldr">
         <div class="box-title">🎯 3 行まとめ</div>
         <ul>
-          <li>文字列の大小は「collation（照合順序）」という規則で決まり、Postgres では DB を作った瞬間の環境変数で既定値が固定される</li>
-          <li><code>C</code> はバイト値の順、<code>en_US.utf8</code> は OS の C ライブラリが持つ言語規則の順で、OS を上げると同じ名前の規則が変わることがある</li>
-          <li>並び順に依存する画面は <code>COLLATE</code> を明示し、規則変更後は <code>REINDEX</code> でインデックスを並べ直す</li>
+          <li>SQL の真偽値は true・false に「unknown（NULL）」を加えた三値で、NULL との比較は <code>=</code> でも <code>&lt;&gt;</code> でも unknown になる</li>
+          <li><code>WHERE</code> は true の行だけを返すので、NULL を 1 つでも含む <code>NOT IN</code> は true になる機会を失い、0 件になる</li>
+          <li>除外は <code>NOT EXISTS</code>、NULL も値として比べたいときは <code>IS DISTINCT FROM</code> を使い、NULL を許さない列には <code>NOT NULL</code> を付ける</li>
         </ul>
       </div>
 
       <section class="body-section">
-        <h3>文字列の「大小」は SQL ではなく規則表が決める</h3>
-        <p>数値の <code>1 &lt; 2</code> は誰が計算しても同じだが、文字列の <code>'a' &lt; 'B'</code> には唯一の正解が無い。文字コード上は <code>B</code> が 0x42、<code>a</code> が 0x61 なので <code>B</code> が先になる。一方、辞書を引く人間の感覚では大文字小文字を区別せず <code>a</code> が先だ。</p>
-        <p>この「文字列をどの順に並べるか」の規則を <strong>collation（照合順序）</strong>と呼ぶ。<code>ORDER BY</code>、<code>&lt;</code> や <code>BETWEEN</code> による比較、そして文字列列の B-tree インデックスは、すべてこの規則を通して大小を判定している。</p>
-        <p>Postgres では collation の実装元を<strong>プロバイダ</strong>と呼び、主に 3 種類ある。<code>libc</code> は OS の C ライブラリ（Linux なら glibc）が持つロケールデータに比較を任せる。<code>icu</code> は ICU というライブラリの Unicode 照合アルゴリズムを使う。Postgres 17 で追加された <code>builtin</code> は外部ライブラリに頼らず、コードポイント順で比較する。</p>
-        <pre class="diagram">
-  SELECT ... ORDER BY name
-        │
-        ▼
- ┌──────────────────────────┐
- │ name 列の collation は？ │
- │ 未指定なら DB の default │
- └────────────┬─────────────┘
-    ┌─────────┼──────────┐
-    ▼         ▼          ▼
- ┌──────┐ ┌────────┐ ┌───────┐
- │  C   │ │  libc  │ │  icu  │
- │バイト│ │ glibc  │ │  ICU  │
- │ 値順 │ │ の規則 │ │ の規則│
- └──────┘ └────────┘ └───────┘
-  不変     OS 更新で  ICU 更新で
-          変わり得る 変わり得る</pre>
+        <h3>NULL は「空の値」ではなく「分からない値」として扱われる</h3>
+        <p>多くのプログラミング言語で <code>nil == nil</code> は true だ。そのため SQL の NULL も「空っぽという値」だと考えがちである。しかし SQL の NULL は値の不在、つまり「ここに入るはずの値が分からない」という印として設計されている。</p>
+        <p>分からない値同士は等しいかどうかも分からない。Postgres のドキュメントは、通常の比較演算子はどちらかの入力が NULL なら true でも false でもなく NULL（unknown）を返すと定めており、<code>7 = NULL</code> も <code>7 &lt;&gt; NULL</code> も NULL になる。<code>NULL = NULL</code> も同じく NULL だ。</p>
+        <p>この結果、SQL の条件式は <strong>三値論理</strong>（真偽値が true・false・unknown の 3 種類ある論理体系）で評価される。<code>AND</code> と <code>OR</code> は「結果が確定するなら確定させる」規則で動く。<code>false AND NULL</code> は相手が何であれ false、<code>true OR NULL</code> は true になる。一方 <code>true AND NULL</code> や <code>false OR NULL</code> は NULL が決め手になるので NULL のままだ。そして <code>NOT NULL</code>（否定）も NULL である。分からないものを裏返しても分からないからだ。</p>
       </section>
 
       <section class="body-section">
-        <h3>既定の collation は DB を作った瞬間の環境変数で決まる</h3>
-        <p>アプリ側で何も指定しなければ、列の collation は DB の <code>default</code> になる。公式ドキュメントによれば、<code>initdb</code> は実行環境のロケールでクラスタを初期化し、<code>LC_ALL</code> → <code>LC_COLLATE</code> → <code>LANG</code> の順に環境変数を探す。どれも設定されていなければ <code>C</code> になる。</p>
-        <p>つまり並び順は、SQL を書いた人ではなく「DB を作った時のシェルやコンテナに何が入っていたか」で決まる。公式 Docker イメージ <code>postgres</code> の Debian 版は <code>en_US.utf8</code> で初期化されるので、手元の Docker では辞書順になる。一方で <code>LANG</code> を設定しない環境で <code>initdb</code> されたサーバーや、移行時に <code>--locale=C</code> を付けて作った DB はバイト順になる。両者で同じ SQL を流すと、冒頭の現象が起きる。</p>
-        <p>しかも <code>LC_COLLATE</code> は DB 作成後に変更できない。ドキュメントはその理由を「インデックスの並び順に影響するので、固定しておかないとテキスト列のインデックスが壊れる」と説明している。自分の DB がどちらかは次の SQL で分かる。</p>
-        <pre class="code">SELECT datname, datlocprovider, datcollate, datcollversion
-FROM pg_database WHERE datname = current_database();
--- datlocprovider: c = libc / i = icu / b = builtin</pre>
+        <h3>WHERE は「true の行」だけを通し、unknown は落とす</h3>
+        <p>条件が三値になると、unknown の行をどう扱うかが問題になる。<code>SELECT</code> のリファレンスは、行が条件を満たすのは「実際の値を代入したとき true を返す場合」と定義している。false の行も unknown の行も、同じように結果から除かれる。</p>
+        <p>これが <code>WHERE email = NULL</code> が常に 0 件になる理由だ。どの行でも比較結果が unknown になるので、true になる行が 1 つも無い。NULL の行を探すには専用の述語 <code>email IS NULL</code> を使う。<code>IS NULL</code> は NULL に対して true を返す、三値ではなく二値で答える述語である。</p>
+        <p>ここで素朴な予想を立ててみる。「<code>WHERE cond</code> と <code>WHERE NOT cond</code> の結果を足せば全行になるはず」。二値論理ならその通りだ。しかし cond が unknown になる行は、<code>NOT cond</code> でも unknown なので、どちらのクエリにも出てこない。<code>status = 'active'</code> と <code>status &lt;&gt; 'active'</code> の件数を足しても、<code>status</code> が NULL の行のぶんだけ全件数に届かない。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>NOT IN は「全部と違う」の AND であり、NULL 1 つで崩れる</h3>
+        <p>冒頭の謎はこの 2 つの規則の組み合わせで解ける。<code>x IN (a, b, c)</code> は <code>x = a OR x = b OR x = c</code> と同じ意味で、<code>x NOT IN (a, b, c)</code> はその否定、つまり「a とも b とも c とも違う」という AND の連鎖になる。</p>
+        <pre class="diagram">
+ id = 5 の行で評価する
+ 5 NOT IN (1, 2, NULL)
+        │ 展開
+        ▼
+ ┌───────────────────────────┐
+ │ 5&lt;&gt;1 AND 5&lt;&gt;2 AND 5&lt;&gt;NULL │
+ │ true AND true AND NULL    │
+ └─────────────┬─────────────┘
+               ▼
+          結果は NULL
+               │
+               ▼
+ ┌───────────────────────────┐
+ │ WHERE は true のみ通す    │
+ │ → id = 5 の行も除外       │
+ └───────────────────────────┘
+ id=1 → false で除外
+ id=5 → NULL  で除外
+ どの id でも true にならない → 0 件</pre>
+        <p>リストに一致する値があれば <code>&lt;&gt;</code> のどれかが false になり、AND 全体が false で確定する。一致しなければ残りは true と NULL の AND なので NULL になる。どちらの場合も true にはならない。Postgres のドキュメントも、一致する値が無く右辺に NULL が 1 つでもあれば <code>NOT IN</code> の結果は「true ではなく NULL」になると明記している。</p>
+        <p>サブクエリ版 <code>NOT IN (SELECT user_id FROM withdrawals)</code> も同じだ。サブクエリが返す列に NULL が 1 行でも混じると、外側のどの行も true にならない。テストデータに NULL が無い間は正しく動くので、本番データで初めて発覚しやすい。</p>
       </section>
 
       <div class="analogy">
         <div class="box-title">🍱 たとえるなら</div>
-        <p>図書館の本棚だ。棚に本を差す司書は「並べ方の規則書」に従って位置を決め、利用者は同じ規則書で棚を二分探索して本を探す。B-tree インデックスはこの棚にあたる。規則書が「大文字小文字を区別しない版」か「文字コード順の版」かで棚の並びは変わるし、規則書が途中で改訂されると、すでに差した本の位置と探し方が食い違い、棚にある本が「見つからない」ことになる。</p>
+        <p>パーティーの受付で「招待状を出していない人だけ別室に案内して」と頼まれた係員を想像する。招待者リストの 1 行が水濡れで読めない。来場者が「リストのどの名前とも違う」と言い切るには、読めない 1 行とも違うと確かめる必要がある。しかし読めない以上、係員は誰についても「招待していない」とは断言できない。断言できない人は案内しない、という規則に従うと、別室には誰も入らない。</p>
       </div>
 
       <section class="body-section">
-        <h3>同じ en_US.utf8 でも、OS を上げると規則が変わる</h3>
-        <p>ここで「では本番も手元も <code>en_US.utf8</code> に揃えれば安心だ」と考えたくなる。しかし実際は、同じロケール名でも中身の規則は OS 側のデータであり、OS のアップグレードで変わることがある。<code>libc</code> プロバイダは比較を glibc に丸投げしているので、glibc の規則が変われば Postgres の比較結果も変わる。</p>
-        <p>実例が 2018 年の glibc 2.28 だ。Postgres の Wiki によると、このリリースでロケールデータが大きく更新され、Debian 10・RHEL 8・Ubuntu 18.10 以降がこの新データを使う。古い OS で作った DB を新しい OS で動かすと、ディスク上の B-tree は旧規則で並んだまま、検索は新規則で行われる。その結果、存在する行が検索で見つからない、ユニーク制約をすり抜けて重複行が入る、といった壊れ方をする。</p>
-        <p>Postgres は glibc や ICU のバージョンを collation の版として記録し、使用時に OS 側の版と食い違うと <code>WARNING: ... version mismatch</code> を出す。この警告が出たら、影響を受ける <code>text</code> / <code>varchar</code> のインデックスを <code>REINDEX</code> で作り直し、その後で版の記録を更新する。順序を逆にすると、壊れたインデックスを残したまま警告だけが消える。</p>
-        <pre class="code">REINDEX INDEX CONCURRENTLY users_name_idx;
--- DB の default collation の場合
-ALTER DATABASE app REFRESH COLLATION VERSION;
--- 個別の collation の場合
-ALTER COLLATION "en-x-icu" REFRESH VERSION;</pre>
-        <p><code>pg_dump</code> による論理ダンプや論理レプリケーションで移行した場合は、新しい環境でインデックスが作り直されるので、この問題は起きない。問題になるのは、データディレクトリをそのまま新 OS に持っていく物理レプリカや OS のインプレース更新である。</p>
+        <h3>NULL に強い書き方: NOT EXISTS と IS DISTINCT FROM</h3>
+        <p>除外を書くときは <code>NOT EXISTS</code> を使う。<code>EXISTS</code> の結果はサブクエリが 1 行以上返すかどうかだけで決まり、行の中身は見ない。そのため右側に NULL があっても、外側の条件は true か false のどちらかに確定する。</p>
+        <pre class="code">-- NULL が混じると 0 件になる
+SELECT * FROM users
+WHERE id NOT IN (SELECT user_id FROM withdrawals);
+
+-- NULL があっても意図どおり動く
+SELECT * FROM users u
+WHERE NOT EXISTS (
+  SELECT 1 FROM withdrawals w WHERE w.user_id = u.id
+);</pre>
+        <p>速度面でも差がある。Postgres の公式 Wiki「Don't Do This」は、<code>NOT IN (SELECT ...)</code> はプランナがアンチ結合（「相手側に一致する行が無い行」を結合として求める実行方法）に変換できず、条件によっては O(N²) の実行計画になると注意している。<code>NOT EXISTS</code> ならアンチ結合として実行できる。</p>
+        <p>「NULL 同士も等しいとみなして比べたい」ときは <code>IS DISTINCT FROM</code> を使う。NULL でない値に対しては <code>&lt;&gt;</code> と同じ結果を返し、片方だけ NULL なら true、両方 NULL なら false を返す。たとえば「前回値から変わった行」を探す <code>WHERE new_price &lt;&gt; old_price</code> は、片方が NULL の変化を取りこぼす。<code>WHERE new_price IS DISTINCT FROM old_price</code> に変えると、NULL から値への変化も検出できる。</p>
+        <p>なお Postgres には <code>x = NULL</code> を <code>x IS NULL</code> に書き換える互換設定 <code>transform_null_equals</code> があるが、ドキュメントは標準 SQL に沿うようアプリを直すことを強く勧めている。</p>
       </section>
 
       <section class="body-section">
-        <h3>辞書順の DB では LIKE 'abc%' がインデックスを使えない</h3>
-        <p>collation はインデックスの効き方にも影響する。ドキュメントには「<code>C</code> 以外のロケールでは通常のインデックスを <code>LIKE</code> が使えない」とある。前方一致 <code>LIKE 'abc%'</code> をインデックスで処理するには、内部で <code>name &gt;= 'abc' AND name &lt; 'abd'</code> という範囲検索に書き換える必要がある。この書き換えはバイト順でしか成り立たない。辞書順では文字以外の記号を後回しにして比べるなど規則が複雑で、「abc で始まる文字列」が棚の 1 区間に連続して並ぶ保証が無いからだ。</p>
-        <p>前方一致を速くしたいなら、その列だけ <code>C</code> の collation でインデックスを作る。表示用の並び順は DB の default のまま残し、検索用の棚だけをバイト順で作る形になる。<code>text_pattern_ops</code> 演算子クラスでも同じ効果が得られる。</p>
-        <pre class="code">CREATE INDEX users_name_c_idx ON users (name COLLATE "C");
--- EXPLAIN SELECT * FROM users WHERE name LIKE 'abc%';
--- → Index Cond: (name &gt;= 'abc') AND (name &lt; 'abd')</pre>
-        <p>逆に、DB を <code>C</code> で作ればこの問題は起きず、比較も速い。その代わり <code>ORDER BY name</code> は大文字が小文字より先に並ぶので、人に見せる一覧では <code>ORDER BY name COLLATE "en-x-icu"</code> のように表示用の規則を明示することになる。</p>
-      </section>
-
-      <section class="body-section">
-        <h3>どの collation を選ぶか</h3>
-        <p>選び方は「人間向けの並び」と「OS に依存しない安定性」のどちらを優先するかで決まる。<code>C</code> と Postgres 17 以降の <code>builtin</code> は OS や外部ライブラリに依存しないので、OS を上げても並びが変わらない。ICU は言語ごとの自然な並びを提供し、どのプラットフォームでも版情報を記録できる。<code>libc</code> は新規 DB で手間なく使えるが、OS 更新時の注意が最も多い。</p>
-        <p>どれを選んでも、画面の並び順を仕様として保証したい箇所は SQL で <code>COLLATE</code> を明示すると、環境差で結果が変わらなくなる。DB 全体の default に頼るのは、「どこで作られた DB でも同じ結果になる」と言えない書き方だからだ。</p>
+        <h3>WHERE と逆向きに働く場所: CHECK と UNIQUE</h3>
+        <p>ここまでで「unknown は落とされる」と覚えると、制約で裏切られる。Postgres のドキュメントによれば、CHECK 制約は式が true <strong>または NULL</strong> のとき満たされたとみなす。<code>CHECK (price &gt; 0)</code> を付けても、<code>price</code> が NULL の行は <code>NULL &gt; 0</code> が unknown なので挿入できる。WHERE は unknown を「不合格」と扱い、CHECK は「違反と断定できない」と扱って通す。NULL を禁じたいなら <code>NOT NULL</code> 制約を別に付ける。</p>
+        <pre class="code">CREATE TABLE products (
+  price numeric NOT NULL CHECK (price &gt; 0)
+);</pre>
+        <p>UNIQUE 制約も既定では NULL 同士を「等しい」とみなさない。そのため UNIQUE 列でも NULL の行は何行でも入る。<code>(user_id, deleted_at)</code> のような複合 UNIQUE で <code>deleted_at</code> が NULL の行が重複して入るのはこのためだ。Postgres 15 以降は <code>UNIQUE NULLS NOT DISTINCT</code> と書くと NULL を 1 つの値として扱い、NULL の重複を拒否できる。</p>
       </section>
 
       <div class="practical">
         <div class="box-title">💼 実務でどう出会うか</div>
-        <p>典型は「CI では通るテストが手元で落ちる」ケースだ。CI の DB が <code>C</code>、手元の Docker が <code>en_US.utf8</code> だと、並び順を期待値に書いたテストは片方でしか通らない。もう一つは RDB のメジャーアップグレードや OS 移行の計画時で、物理レプリカで新 OS に切り替える手順なら、文字列インデックスの <code>REINDEX</code> を作業に組み込む必要がある。<code>LIKE '前方一致%'</code> が遅いのにインデックスが効かない、という調査も、まず <code>datcollate</code> を確認するところから始まる。</p>
+        <p>Rails の <code>User.where.not(country: "UK")</code> は <code>country != 'UK'</code> 相当の SQL になり、Rails の API ドキュメント自身が「nullable な列では nil の行は返らない」と注意している。「UK 以外」に未設定ユーザーも含めたいなら <code>where.not(country: "UK").or(where(country: nil))</code> と NULL を明示的に足す。同様に、ID 配列を組み立てて <code>where.not(id: ids)</code> に渡すコードは <code>NOT IN</code> になるので、配列に <code>nil</code> が混じらないか確かめる。集計の「件数が合わない」問い合わせも、まず条件列に NULL があるかを <code>COUNT(*) FILTER (WHERE col IS NULL)</code> で数えると原因に早く辿り着ける。</p>
       </div>
 
       <div class="hands-on">
         <div class="box-title">⌨️ 手を動かす（5 分）</div>
-        <p>公式 Postgres イメージ（<code>en_US.utf8</code>）で、同じデータを default と <code>C</code> で並べ比べる。</p>
-        <pre class="code">docker run -d --name pgcol -e POSTGRES_PASSWORD=pw postgres:17
+        <p>公式 Postgres イメージで、除外リストに NULL を 1 行足すだけで <code>NOT IN</code> が 0 件になり、<code>NOT EXISTS</code> は影響を受けないことを確かめる。</p>
+        <pre class="code">docker run --rm -d --name nulltest -e POSTGRES_PASSWORD=pw postgres:17
 sleep 5
-docker exec pgcol psql -U postgres \
-  -c "SELECT datcollate, datlocprovider, datcollversion FROM pg_database WHERE datname='postgres';" \
-  -c "SELECT x FROM (VALUES ('apple'),('Banana'),('cherry'),('b'),('_draft')) t(x) ORDER BY x;" \
-  -c "SELECT x FROM (VALUES ('apple'),('Banana'),('cherry'),('b'),('_draft')) t(x) ORDER BY x COLLATE \"C\";" \
-  -c "SELECT 'a' &lt; 'B' AS default_rule, 'a' &lt; 'B' COLLATE \"C\" AS c_rule;"
-docker rm -f pgcol</pre>
-        <p><code>datcollate</code> は <code>en_US.utf8</code>、<code>datcollversion</code> には glibc の版が入っている。default では <code>apple, b, Banana, cherry, _draft</code> と大文字小文字を混ぜた辞書順、<code>C</code> では <code>Banana, _draft, apple, b, cherry</code> とバイト値順になり、<code>'a' &lt; 'B'</code> の答えが <code>t</code> と <code>f</code> に分かれるはずだ。</p>
+docker exec -i nulltest psql -U postgres &lt;&lt;'SQL'
+\pset null '(null)'
+CREATE TABLE users (id int);
+CREATE TABLE withdrawals (user_id int);
+INSERT INTO users VALUES (1),(2),(3);
+INSERT INTO withdrawals VALUES (1);
+SELECT 'not in' AS q, count(*) FROM users
+  WHERE id NOT IN (SELECT user_id FROM withdrawals);
+INSERT INTO withdrawals VALUES (NULL);
+SELECT 'not in' AS q, count(*) FROM users
+  WHERE id NOT IN (SELECT user_id FROM withdrawals);
+SELECT 'not exists' AS q, count(*) FROM users u
+  WHERE NOT EXISTS (SELECT 1 FROM withdrawals w
+                    WHERE w.user_id = u.id);
+SELECT NULL = NULL AS eq,
+       NULL IS NOT DISTINCT FROM NULL AS not_distinct,
+       2 NOT IN (1, NULL) AS not_in;
+SQL
+docker rm -f nulltest</pre>
+        <p>最初の <code>NOT IN</code> は 2 件、NULL を足した後は 0 件になる。<code>NOT EXISTS</code> は NULL があっても 2 件のままだ。最後の行では <code>eq</code> と <code>not_in</code> が <code>(null)</code>、<code>not_distinct</code> が <code>t</code> と表示され、比較演算子と専用述語の違いが見える。</p>
       </div>
 
       <div class="misconceptions">
         <div class="box-title">🙅 よくある誤解</div>
         <ul>
-          <li><span class="wrong">ORDER BY の結果は SQL が同じなら DB が変わっても同じ</span> — 文字列の並びは列または DB の collation が決め、DB の default は作成時の環境変数で固定される。</li>
-          <li><span class="wrong">ロケール名を en_US.utf8 に揃えれば永久に同じ並びになる</span> — <code>libc</code> の規則は OS の C ライブラリのデータなので、glibc 2.28 のように OS 更新で中身が変わり、既存インデックスとずれることがある。</li>
-          <li><span class="wrong">LIKE 'abc%' は前方一致なので普通のインデックスが必ず効く</span> — 範囲検索への書き換えはバイト順でしか成り立たず、<code>C</code> 以外の DB では <code>COLLATE "C"</code> か <code>text_pattern_ops</code> のインデックスが要る。</li>
+          <li><span class="wrong">NULL は空文字や 0 と同じような「空の値」だ</span> — SQL の NULL は「値が分からない」印で、比較すると結果も unknown になる。<code>''</code> や <code>0</code> は比較できる普通の値である</li>
+          <li><span class="wrong"><code>WHERE cond</code> と <code>WHERE NOT cond</code> で全行を二分できる</span> — cond が unknown の行はどちらにも出ない。全行を分けたいなら <code>IS NULL</code> の場合を 3 つ目として明示する</li>
+          <li><span class="wrong"><code>CHECK (price &gt; 0)</code> を付ければ不正な price は入らない</span> — CHECK は NULL の結果を合格扱いするので NULL は入る。禁止するには <code>NOT NULL</code> が別途要る</li>
         </ul>
       </div>
 
       <div class="glossary">
         <div class="box-title">📖 用語ミニ辞典</div>
         <dl>
-          <dt>collation（照合順序）</dt><dd>文字列の大小・並び順を決める規則。ORDER BY・比較演算子・B-tree インデックスが従う。</dd>
-          <dt>C ロケール</dt><dd>文字列をバイト値の順に比べる規則。OS やバージョンに依存せず速いが、大文字が小文字より先に並ぶ。</dd>
-          <dt>プロバイダ</dt><dd>collation の実装元。Postgres では libc（OS の C ライブラリ）・icu・builtin がある。</dd>
-          <dt>glibc</dt><dd>多くの Linux で使われる C ライブラリ。libc プロバイダのロケール規則の出所で、2.28 で照合データが大きく変わった。</dd>
-          <dt>REINDEX</dt><dd>インデックスを現在の規則で作り直すコマンド。collation の規則が変わった後に既存インデックスを正しい並びへ戻す。</dd>
+          <dt>三値論理</dt><dd>真偽値に true・false に加えて unknown（NULL）を持つ論理体系。SQL の条件式はこれで評価される</dd>
+          <dt>NULL</dt><dd>SQL で「値が分からない・存在しない」ことを表す印。比較演算子に渡すと結果は unknown になる</dd>
+          <dt>NOT EXISTS</dt><dd>サブクエリが 1 行も返さないとき true になる述語。行の中身を見ないので NULL の影響を受けない</dd>
+          <dt>IS DISTINCT FROM</dt><dd>NULL も 1 つの値として比べる「等しくない」。片方だけ NULL なら true、両方 NULL なら false</dd>
+          <dt>アンチ結合</dt><dd>相手側に一致する行が存在しない行だけを返す結合の実行方法。NOT EXISTS はこれで実行できる</dd>
         </dl>
       </div>
 
       <div class="further-reading">
         <div class="box-title">🔗 もっと深く</div>
         <ul>
-          <li><a href="https://www.postgresql.org/docs/current/collation.html">PostgreSQL Docs: Collation Support</a> — collation の決まり方、COLLATE 句、C・ucs_basic・unicode など標準 collation の一覧</li>
-          <li><a href="https://www.postgresql.org/docs/current/locale.html">PostgreSQL Docs: Locale Support</a> — initdb がロケールを選ぶ順序、LC_COLLATE が変更できない理由、builtin プロバイダの仕様</li>
-          <li><a href="https://wiki.postgresql.org/wiki/Locale_data_changes">PostgreSQL Wiki: Locale data changes</a> — glibc 2.28 で何が起きたか、影響を受けるインデックスを探す SQL とディストリビューション別の状況</li>
-          <li><a href="https://www.postgresql.org/docs/current/sql-altercollation.html">PostgreSQL Docs: ALTER COLLATION</a> — 版の不一致警告の読み方と、REINDEX → REFRESH VERSION の手順</li>
+          <li><a href="https://www.postgresql.org/docs/current/functions-subquery.html">PostgreSQL: Subquery Expressions</a> — IN / NOT IN が NULL を含むと true・false ではなく NULL を返す規則が明記されている</li>
+          <li><a href="https://www.postgresql.org/docs/current/functions-comparison.html">PostgreSQL: Comparison Functions and Operators</a> — <code>= NULL</code> を書いてはいけない理由と IS DISTINCT FROM の真理表</li>
+          <li><a href="https://wiki.postgresql.org/wiki/Don%27t_Do_This">PostgreSQL Wiki: Don't Do This</a> — 「Don't use NOT IN」の節で NULL と性能の両面から NOT EXISTS を勧めている</li>
+          <li><a href="https://www.postgresql.org/docs/current/ddl-constraints.html">PostgreSQL: Constraints</a> — CHECK が NULL を通す規則と UNIQUE NULLS NOT DISTINCT の説明</li>
         </ul>
       </div>
     </article>
@@ -165,6 +182,11 @@ docker rm -f pgcol</pre>
     <!-- recent:start -->
     <section class="section recent-articles">
       <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-11-28.html">同じ ORDER BY name なのに、なぜ手元と本番で並び順が変わるのか？</a></h3>
+        <div class="summary">文字列の大小を決める collation は DB 作成時の環境変数で固定され、C と en_US.utf8 の違いや OS 更新による規則変更が ORDER BY・インデックス・LIKE の挙動を変える仕組みを解説する。</div>
+        <div class="meta"><span class="tag tag-db">DB</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-11-28</span></div>
+      </div>
       <div class="card">
         <h3><a href="archive/2026-11-27.html">.gitignore に書いたのに、なぜそのファイルは git status に出続けるのか？</a></h3>
         <div class="summary">.gitignore は index に載っていない未追跡ファイルにしか効かず、一度 add したファイルは追跡され続ける。git status が見ている 3 つの比較、git rm --cached での外し方と pull 時の副作用、check-ignore での切り分け、履歴に残る秘密は失効が先である理由。</div>
@@ -179,11 +201,6 @@ docker rm -f pgcol</pre>
         <h3><a href="archive/2026-11-25.html">巨大なログを rm したのに、なぜ df の空き容量は 1 バイトも増えないのか？</a></h3>
         <div class="summary">rm が消すのはディレクトリの名前だけで、ファイルを開いているプロセスがいる間は実体が残り続ける。du と df の食い違い、lsof +L1 での発見と /proc 経由の切り詰め、logrotate の create と copytruncate の違いまで。</div>
         <div class="meta"><span class="tag tag-infra">Infra</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-11-25</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-11-24.html">ターミナルでは動くスクリプトなのに、なぜ cron に登録すると「command not found」で落ちるのか？</a></h3>
-        <div class="summary">環境変数は親プロセスからのコピーで、PATH を足すのはシェルの設定ファイルだ。cron は設定ファイルを読まない最小環境でジョブを起動するため node などが見つからない仕組みと、crontab の PATH 行・絶対パスでの直し方。</div>
-        <div class="meta"><span class="tag tag-infra">Infra</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-11-24</span></div>
       </div>
       <div class="recent-more"><a href="archive/">アーカイブですべて見る →</a></div>
     </section>

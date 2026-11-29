@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-11-28T12:26:44+09:00</updated>
+  <updated>2026-11-29T11:24:01+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>除外リストに NULL が 1 つ混じっただけなのに、なぜ NOT IN の結果は 0 件になるのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-11-29.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-11-29.html</id>
+    <updated>2026-11-29T11:24:01+09:00</updated>
+    <summary>SQL は三値論理で WHERE は true の行だけを返すため、NULL を含む NOT IN はどの行でも true にならず 0 件になる。NOT EXISTS や IS DISTINCT FROM で避けられ、CHECK は逆に NULL を通す。</summary>
+  </entry>
   <entry>
     <title>同じ ORDER BY name なのに、なぜ手元と本番で並び順が変わるのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-11-28.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-11-16.html</id>
     <updated>2026-11-16T10:14:00+09:00</updated>
     <summary>署名付き URL は鍵ではなく条件と HMAC 署名を運び、S3 が同じ計算をやり直して照合する。権限は作成者のもので、一時認証情報なら早く切れ、1 本だけの取り消しはできない。</summary>
-  </entry>
-  <entry>
-    <title>z-index: 9999 にしたのに、なぜモーダルはヘッダーの下に潜るのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-11-15.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-11-15.html</id>
-    <updated>2026-11-15T10:10:12+09:00</updated>
-    <summary>z-index は同じスタッキングコンテキストの兄弟同士でしか比べられず、transform や opacity でも板が生まれ中身が閉じ込められる。数字を上げず、祖先の板を外すか isolation・Portal・dialog で扱う。</summary>
   </entry>
 </feed>

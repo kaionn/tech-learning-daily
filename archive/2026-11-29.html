@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — 除外リストに NULL が 1 つ混じっただけなのに、なぜ NOT IN の結果は 0 件になるのか？</title>
+  <meta name="description" content="SQL は true・false・unknown の三値論理で動き、WHERE は true の行だけを返す。NULL を含む NOT IN は true になり得ないため 0 件になる。NOT EXISTS と IS DISTINCT FROM で避けられる。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — 除外リストに NULL が 1 つ混じっただけなのに、なぜ NOT IN の結果は 0 件になるのか？">
+  <meta property="og:description" content="SQL は true・false・unknown の三値論理で動き、WHERE は true の行だけを返す。NULL を含む NOT IN は true になり得ないため 0 件になる。NOT EXISTS と IS DISTINCT FROM で避けられる。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-11-29.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-11-29 (Sun) — 第 135 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-db">DB</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">除外リストに NULL が 1 つ混じっただけなのに、なぜ NOT IN の結果は 0 件になるのか？</h2>
+      <p class="lead">「退会ユーザーを除いた会員一覧」を <code>WHERE id NOT IN (SELECT user_id FROM withdrawals)</code> で書いた。昨日まで動いていたのに、今朝から 1 件も返らない。調べると <code>withdrawals.user_id</code> に NULL の行が 1 つ入っただけだった。除外リストが 1 行増えただけで、なぜ全員が消えるのだろうか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>SQL の真偽値は true・false に「unknown（NULL）」を加えた三値で、NULL との比較は <code>=</code> でも <code>&lt;&gt;</code> でも unknown になる</li>
+          <li><code>WHERE</code> は true の行だけを返すので、NULL を 1 つでも含む <code>NOT IN</code> は true になる機会を失い、0 件になる</li>
+          <li>除外は <code>NOT EXISTS</code>、NULL も値として比べたいときは <code>IS DISTINCT FROM</code> を使い、NULL を許さない列には <code>NOT NULL</code> を付ける</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>NULL は「空の値」ではなく「分からない値」として扱われる</h3>
+        <p>多くのプログラミング言語で <code>nil == nil</code> は true だ。そのため SQL の NULL も「空っぽという値」だと考えがちである。しかし SQL の NULL は値の不在、つまり「ここに入るはずの値が分からない」という印として設計されている。</p>
+        <p>分からない値同士は等しいかどうかも分からない。Postgres のドキュメントは、通常の比較演算子はどちらかの入力が NULL なら true でも false でもなく NULL（unknown）を返すと定めており、<code>7 = NULL</code> も <code>7 &lt;&gt; NULL</code> も NULL になる。<code>NULL = NULL</code> も同じく NULL だ。</p>
+        <p>この結果、SQL の条件式は <strong>三値論理</strong>（真偽値が true・false・unknown の 3 種類ある論理体系）で評価される。<code>AND</code> と <code>OR</code> は「結果が確定するなら確定させる」規則で動く。<code>false AND NULL</code> は相手が何であれ false、<code>true OR NULL</code> は true になる。一方 <code>true AND NULL</code> や <code>false OR NULL</code> は NULL が決め手になるので NULL のままだ。そして <code>NOT NULL</code>（否定）も NULL である。分からないものを裏返しても分からないからだ。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>WHERE は「true の行」だけを通し、unknown は落とす</h3>
+        <p>条件が三値になると、unknown の行をどう扱うかが問題になる。<code>SELECT</code> のリファレンスは、行が条件を満たすのは「実際の値を代入したとき true を返す場合」と定義している。false の行も unknown の行も、同じように結果から除かれる。</p>
+        <p>これが <code>WHERE email = NULL</code> が常に 0 件になる理由だ。どの行でも比較結果が unknown になるので、true になる行が 1 つも無い。NULL の行を探すには専用の述語 <code>email IS NULL</code> を使う。<code>IS NULL</code> は NULL に対して true を返す、三値ではなく二値で答える述語である。</p>
+        <p>ここで素朴な予想を立ててみる。「<code>WHERE cond</code> と <code>WHERE NOT cond</code> の結果を足せば全行になるはず」。二値論理ならその通りだ。しかし cond が unknown になる行は、<code>NOT cond</code> でも unknown なので、どちらのクエリにも出てこない。<code>status = 'active'</code> と <code>status &lt;&gt; 'active'</code> の件数を足しても、<code>status</code> が NULL の行のぶんだけ全件数に届かない。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>NOT IN は「全部と違う」の AND であり、NULL 1 つで崩れる</h3>
+        <p>冒頭の謎はこの 2 つの規則の組み合わせで解ける。<code>x IN (a, b, c)</code> は <code>x = a OR x = b OR x = c</code> と同じ意味で、<code>x NOT IN (a, b, c)</code> はその否定、つまり「a とも b とも c とも違う」という AND の連鎖になる。</p>
+        <pre class="diagram">
+ id = 5 の行で評価する
+ 5 NOT IN (1, 2, NULL)
+        │ 展開
+        ▼
+ ┌───────────────────────────┐
+ │ 5&lt;&gt;1 AND 5&lt;&gt;2 AND 5&lt;&gt;NULL │
+ │ true AND true AND NULL    │
+ └─────────────┬─────────────┘
+               ▼
+          結果は NULL
+               │
+               ▼
+ ┌───────────────────────────┐
+ │ WHERE は true のみ通す    │
+ │ → id = 5 の行も除外       │
+ └───────────────────────────┘
+ id=1 → false で除外
+ id=5 → NULL  で除外
+ どの id でも true にならない → 0 件</pre>
+        <p>リストに一致する値があれば <code>&lt;&gt;</code> のどれかが false になり、AND 全体が false で確定する。一致しなければ残りは true と NULL の AND なので NULL になる。どちらの場合も true にはならない。Postgres のドキュメントも、一致する値が無く右辺に NULL が 1 つでもあれば <code>NOT IN</code> の結果は「true ではなく NULL」になると明記している。</p>
+        <p>サブクエリ版 <code>NOT IN (SELECT user_id FROM withdrawals)</code> も同じだ。サブクエリが返す列に NULL が 1 行でも混じると、外側のどの行も true にならない。テストデータに NULL が無い間は正しく動くので、本番データで初めて発覚しやすい。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>パーティーの受付で「招待状を出していない人だけ別室に案内して」と頼まれた係員を想像する。招待者リストの 1 行が水濡れで読めない。来場者が「リストのどの名前とも違う」と言い切るには、読めない 1 行とも違うと確かめる必要がある。しかし読めない以上、係員は誰についても「招待していない」とは断言できない。断言できない人は案内しない、という規則に従うと、別室には誰も入らない。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>NULL に強い書き方: NOT EXISTS と IS DISTINCT FROM</h3>
+        <p>除外を書くときは <code>NOT EXISTS</code> を使う。<code>EXISTS</code> の結果はサブクエリが 1 行以上返すかどうかだけで決まり、行の中身は見ない。そのため右側に NULL があっても、外側の条件は true か false のどちらかに確定する。</p>
+        <pre class="code">-- NULL が混じると 0 件になる
+SELECT * FROM users
+WHERE id NOT IN (SELECT user_id FROM withdrawals);
+
+-- NULL があっても意図どおり動く
+SELECT * FROM users u
+WHERE NOT EXISTS (
+  SELECT 1 FROM withdrawals w WHERE w.user_id = u.id
+);</pre>
+        <p>速度面でも差がある。Postgres の公式 Wiki「Don't Do This」は、<code>NOT IN (SELECT ...)</code> はプランナがアンチ結合（「相手側に一致する行が無い行」を結合として求める実行方法）に変換できず、条件によっては O(N²) の実行計画になると注意している。<code>NOT EXISTS</code> ならアンチ結合として実行できる。</p>
+        <p>「NULL 同士も等しいとみなして比べたい」ときは <code>IS DISTINCT FROM</code> を使う。NULL でない値に対しては <code>&lt;&gt;</code> と同じ結果を返し、片方だけ NULL なら true、両方 NULL なら false を返す。たとえば「前回値から変わった行」を探す <code>WHERE new_price &lt;&gt; old_price</code> は、片方が NULL の変化を取りこぼす。<code>WHERE new_price IS DISTINCT FROM old_price</code> に変えると、NULL から値への変化も検出できる。</p>
+        <p>なお Postgres には <code>x = NULL</code> を <code>x IS NULL</code> に書き換える互換設定 <code>transform_null_equals</code> があるが、ドキュメントは標準 SQL に沿うようアプリを直すことを強く勧めている。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>WHERE と逆向きに働く場所: CHECK と UNIQUE</h3>
+        <p>ここまでで「unknown は落とされる」と覚えると、制約で裏切られる。Postgres のドキュメントによれば、CHECK 制約は式が true <strong>または NULL</strong> のとき満たされたとみなす。<code>CHECK (price &gt; 0)</code> を付けても、<code>price</code> が NULL の行は <code>NULL &gt; 0</code> が unknown なので挿入できる。WHERE は unknown を「不合格」と扱い、CHECK は「違反と断定できない」と扱って通す。NULL を禁じたいなら <code>NOT NULL</code> 制約を別に付ける。</p>
+        <pre class="code">CREATE TABLE products (
+  price numeric NOT NULL CHECK (price &gt; 0)
+);</pre>
+        <p>UNIQUE 制約も既定では NULL 同士を「等しい」とみなさない。そのため UNIQUE 列でも NULL の行は何行でも入る。<code>(user_id, deleted_at)</code> のような複合 UNIQUE で <code>deleted_at</code> が NULL の行が重複して入るのはこのためだ。Postgres 15 以降は <code>UNIQUE NULLS NOT DISTINCT</code> と書くと NULL を 1 つの値として扱い、NULL の重複を拒否できる。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>Rails の <code>User.where.not(country: "UK")</code> は <code>country != 'UK'</code> 相当の SQL になり、Rails の API ドキュメント自身が「nullable な列では nil の行は返らない」と注意している。「UK 以外」に未設定ユーザーも含めたいなら <code>where.not(country: "UK").or(where(country: nil))</code> と NULL を明示的に足す。同様に、ID 配列を組み立てて <code>where.not(id: ids)</code> に渡すコードは <code>NOT IN</code> になるので、配列に <code>nil</code> が混じらないか確かめる。集計の「件数が合わない」問い合わせも、まず条件列に NULL があるかを <code>COUNT(*) FILTER (WHERE col IS NULL)</code> で数えると原因に早く辿り着ける。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>公式 Postgres イメージで、除外リストに NULL を 1 行足すだけで <code>NOT IN</code> が 0 件になり、<code>NOT EXISTS</code> は影響を受けないことを確かめる。</p>
+        <pre class="code">docker run --rm -d --name nulltest -e POSTGRES_PASSWORD=pw postgres:17
+sleep 5
+docker exec -i nulltest psql -U postgres &lt;&lt;'SQL'
+\pset null '(null)'
+CREATE TABLE users (id int);
+CREATE TABLE withdrawals (user_id int);
+INSERT INTO users VALUES (1),(2),(3);
+INSERT INTO withdrawals VALUES (1);
+SELECT 'not in' AS q, count(*) FROM users
+  WHERE id NOT IN (SELECT user_id FROM withdrawals);
+INSERT INTO withdrawals VALUES (NULL);
+SELECT 'not in' AS q, count(*) FROM users
+  WHERE id NOT IN (SELECT user_id FROM withdrawals);
+SELECT 'not exists' AS q, count(*) FROM users u
+  WHERE NOT EXISTS (SELECT 1 FROM withdrawals w
+                    WHERE w.user_id = u.id);
+SELECT NULL = NULL AS eq,
+       NULL IS NOT DISTINCT FROM NULL AS not_distinct,
+       2 NOT IN (1, NULL) AS not_in;
+SQL
+docker rm -f nulltest</pre>
+        <p>最初の <code>NOT IN</code> は 2 件、NULL を足した後は 0 件になる。<code>NOT EXISTS</code> は NULL があっても 2 件のままだ。最後の行では <code>eq</code> と <code>not_in</code> が <code>(null)</code>、<code>not_distinct</code> が <code>t</code> と表示され、比較演算子と専用述語の違いが見える。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">NULL は空文字や 0 と同じような「空の値」だ</span> — SQL の NULL は「値が分からない」印で、比較すると結果も unknown になる。<code>''</code> や <code>0</code> は比較できる普通の値である</li>
+          <li><span class="wrong"><code>WHERE cond</code> と <code>WHERE NOT cond</code> で全行を二分できる</span> — cond が unknown の行はどちらにも出ない。全行を分けたいなら <code>IS NULL</code> の場合を 3 つ目として明示する</li>
+          <li><span class="wrong"><code>CHECK (price &gt; 0)</code> を付ければ不正な price は入らない</span> — CHECK は NULL の結果を合格扱いするので NULL は入る。禁止するには <code>NOT NULL</code> が別途要る</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>三値論理</dt><dd>真偽値に true・false に加えて unknown（NULL）を持つ論理体系。SQL の条件式はこれで評価される</dd>
+          <dt>NULL</dt><dd>SQL で「値が分からない・存在しない」ことを表す印。比較演算子に渡すと結果は unknown になる</dd>
+          <dt>NOT EXISTS</dt><dd>サブクエリが 1 行も返さないとき true になる述語。行の中身を見ないので NULL の影響を受けない</dd>
+          <dt>IS DISTINCT FROM</dt><dd>NULL も 1 つの値として比べる「等しくない」。片方だけ NULL なら true、両方 NULL なら false</dd>
+          <dt>アンチ結合</dt><dd>相手側に一致する行が存在しない行だけを返す結合の実行方法。NOT EXISTS はこれで実行できる</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://www.postgresql.org/docs/current/functions-subquery.html">PostgreSQL: Subquery Expressions</a> — IN / NOT IN が NULL を含むと true・false ではなく NULL を返す規則が明記されている</li>
+          <li><a href="https://www.postgresql.org/docs/current/functions-comparison.html">PostgreSQL: Comparison Functions and Operators</a> — <code>= NULL</code> を書いてはいけない理由と IS DISTINCT FROM の真理表</li>
+          <li><a href="https://wiki.postgresql.org/wiki/Don%27t_Do_This">PostgreSQL Wiki: Don't Do This</a> — 「Don't use NOT IN」の節で NULL と性能の両面から NOT EXISTS を勧めている</li>
+          <li><a href="https://www.postgresql.org/docs/current/ddl-constraints.html">PostgreSQL: Constraints</a> — CHECK が NULL を通す規則と UNIQUE NULLS NOT DISTINCT の説明</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>
