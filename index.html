@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tech Learning Daily — 除外リストに NULL が 1 つ混じっただけなのに、なぜ NOT IN の結果は 0 件になるのか？</title>
-  <meta name="description" content="SQL は true・false・unknown の三値論理で動き、WHERE は true の行だけを返す。NULL を含む NOT IN は true になり得ないため 0 件になる。NOT EXISTS と IS DISTINCT FROM で避けられる。">
+  <title>Tech Learning Daily — KEYS * を 1 回叩いただけなのに、なぜ Redis の全クライアントがタイムアウトするのか？</title>
+  <meta name="description" content="Redis はコマンドを 1 本のスレッドで順番に実行するため、全キーを舐める KEYS は実行中ほかの全クライアントを待たせる。SCAN・UNLINK・SLOWLOG での回避と調査の方法。">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Tech Learning Daily">
-  <meta property="og:title" content="Tech Learning Daily — 除外リストに NULL が 1 つ混じっただけなのに、なぜ NOT IN の結果は 0 件になるのか？">
-  <meta property="og:description" content="SQL は true・false・unknown の三値論理で動き、WHERE は true の行だけを返す。NULL を含む NOT IN は true になり得ないため 0 件になる。NOT EXISTS と IS DISTINCT FROM で避けられる。">
+  <meta property="og:title" content="Tech Learning Daily — KEYS * を 1 回叩いただけなのに、なぜ Redis の全クライアントがタイムアウトするのか？">
+  <meta property="og:description" content="Redis はコマンドを 1 本のスレッドで順番に実行するため、全キーを舐める KEYS は実行中ほかの全クライアントを待たせる。SCAN・UNLINK・SLOWLOG での回避と調査の方法。">
   <meta property="og:url" content="https://tech-learn.kaion-lab.com/">
   <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -22,7 +22,7 @@
   <div class="container">
     <header>
       <h1>Tech Learning Daily</h1>
-      <div class="date">2026-11-29 (Sun) — 第 135 号</div>
+      <div class="date">2026-11-30 (Mon) — 第 136 号</div>
       <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
     </header>
 
@@ -32,149 +32,123 @@
         <span class="difficulty">🌿 基礎</span>
         <span class="read-time">⏱ 約 7 分</span>
       </div>
-      <h2 class="article-title">除外リストに NULL が 1 つ混じっただけなのに、なぜ NOT IN の結果は 0 件になるのか？</h2>
-      <p class="lead">「退会ユーザーを除いた会員一覧」を <code>WHERE id NOT IN (SELECT user_id FROM withdrawals)</code> で書いた。昨日まで動いていたのに、今朝から 1 件も返らない。調べると <code>withdrawals.user_id</code> に NULL の行が 1 つ入っただけだった。除外リストが 1 行増えただけで、なぜ全員が消えるのだろうか。</p>
+      <h2 class="article-title">KEYS * を 1 回叩いただけなのに、なぜ Redis の全クライアントがタイムアウトするのか？</h2>
+      <p class="lead">古いキャッシュを消したくて、本番の Redis に <code>redis-cli KEYS 'cache:user:*'</code> を打った。読み取り専用のコマンドで、何も書き換えていない。それなのに同じ瞬間、Web アプリのログに Redis のタイムアウトが並び、Sidekiq のジョブまで詰まった。キーの一覧を見ただけで、なぜ関係のないリクエストまで止まるのだろうか。</p>
 
       <div class="tldr">
         <div class="box-title">🎯 3 行まとめ</div>
         <ul>
-          <li>SQL の真偽値は true・false に「unknown（NULL）」を加えた三値で、NULL との比較は <code>=</code> でも <code>&lt;&gt;</code> でも unknown になる</li>
-          <li><code>WHERE</code> は true の行だけを返すので、NULL を 1 つでも含む <code>NOT IN</code> は true になる機会を失い、0 件になる</li>
-          <li>除外は <code>NOT EXISTS</code>、NULL も値として比べたいときは <code>IS DISTINCT FROM</code> を使い、NULL を許さない列には <code>NOT NULL</code> を付ける</li>
+          <li>Redis はコマンドを 1 本のメインスレッドで 1 つずつ順に実行するので、遅いコマンドが 1 つ走っている間は他の全クライアントのコマンドが待たされる</li>
+          <li><code>KEYS</code> はパターンに関係なく DB の全キーを調べる O(N) のコマンドで、キーが多いほどこの「全員待ち」が長くなる</li>
+          <li>キーの列挙は小分けに進む <code>SCAN</code>、大きなキーの削除は <code>UNLINK</code> を使い、何が詰まらせたかは <code>SLOWLOG</code> で確かめる</li>
         </ul>
       </div>
 
       <section class="body-section">
-        <h3>NULL は「空の値」ではなく「分からない値」として扱われる</h3>
-        <p>多くのプログラミング言語で <code>nil == nil</code> は true だ。そのため SQL の NULL も「空っぽという値」だと考えがちである。しかし SQL の NULL は値の不在、つまり「ここに入るはずの値が分からない」という印として設計されている。</p>
-        <p>分からない値同士は等しいかどうかも分からない。Postgres のドキュメントは、通常の比較演算子はどちらかの入力が NULL なら true でも false でもなく NULL（unknown）を返すと定めており、<code>7 = NULL</code> も <code>7 &lt;&gt; NULL</code> も NULL になる。<code>NULL = NULL</code> も同じく NULL だ。</p>
-        <p>この結果、SQL の条件式は <strong>三値論理</strong>（真偽値が true・false・unknown の 3 種類ある論理体系）で評価される。<code>AND</code> と <code>OR</code> は「結果が確定するなら確定させる」規則で動く。<code>false AND NULL</code> は相手が何であれ false、<code>true OR NULL</code> は true になる。一方 <code>true AND NULL</code> や <code>false OR NULL</code> は NULL が決め手になるので NULL のままだ。そして <code>NOT NULL</code>（否定）も NULL である。分からないものを裏返しても分からないからだ。</p>
+        <h3>Redis はコマンドを 1 本のスレッドで順番に実行する</h3>
+        <p>Redis の公式ドキュメントは、自身を「ほぼシングルスレッド」の設計だと説明している。1 つのプロセスが <strong>多重化</strong>（1 本のスレッドで多数の接続を監視し、データが届いた接続から順に処理する方式）で全クライアントの要求を捌く。ある瞬間に実行しているコマンドは常に 1 つで、全ての要求は順番に処理される。</p>
+        <p>「ほぼ」と付くのは、ディスク I/O など一部の重い処理を Redis 2.4 以降は裏のスレッドに逃がしているからだ。ただしドキュメントは、それでも全ての要求を 1 本のスレッドで処理する事実は変わらないと明記している。Node.js のイベントループと同じ形である。</p>
+        <p>それでも Redis が速いのは、<code>GET</code> や <code>SET</code> のような普通のコマンドがメモリ上の操作だけで終わり、1 回の処理時間が短いからだ。1 本の列に並んでいても、前の人の用事が一瞬で終われば待ち時間は気にならない。</p>
+        <pre class="diagram">client A ─┐
+client B ─┼─▶ event loop ─▶ ┌─────────────┐
+client C ─┘   (多重化)      │ main thread │
+                            │ 1 cmd ずつ  │
+                            └─────────────┘
+時間 ──────────────────────────────▶
+ GET  SET  [ KEYS * ........... ]  GET
+  A    B      C の KEYS 実行中、    A は
+              A・B の新しい要求は   ここで
+              列で待たされる        やっと</pre>
       </section>
 
       <section class="body-section">
-        <h3>WHERE は「true の行」だけを通し、unknown は落とす</h3>
-        <p>条件が三値になると、unknown の行をどう扱うかが問題になる。<code>SELECT</code> のリファレンスは、行が条件を満たすのは「実際の値を代入したとき true を返す場合」と定義している。false の行も unknown の行も、同じように結果から除かれる。</p>
-        <p>これが <code>WHERE email = NULL</code> が常に 0 件になる理由だ。どの行でも比較結果が unknown になるので、true になる行が 1 つも無い。NULL の行を探すには専用の述語 <code>email IS NULL</code> を使う。<code>IS NULL</code> は NULL に対して true を返す、三値ではなく二値で答える述語である。</p>
-        <p>ここで素朴な予想を立ててみる。「<code>WHERE cond</code> と <code>WHERE NOT cond</code> の結果を足せば全行になるはず」。二値論理ならその通りだ。しかし cond が unknown になる行は、<code>NOT cond</code> でも unknown なので、どちらのクエリにも出てこない。<code>status = 'active'</code> と <code>status &lt;&gt; 'active'</code> の件数を足しても、<code>status</code> が NULL の行のぶんだけ全件数に届かない。</p>
-      </section>
-
-      <section class="body-section">
-        <h3>NOT IN は「全部と違う」の AND であり、NULL 1 つで崩れる</h3>
-        <p>冒頭の謎はこの 2 つの規則の組み合わせで解ける。<code>x IN (a, b, c)</code> は <code>x = a OR x = b OR x = c</code> と同じ意味で、<code>x NOT IN (a, b, c)</code> はその否定、つまり「a とも b とも c とも違う」という AND の連鎖になる。</p>
-        <pre class="diagram">
- id = 5 の行で評価する
- 5 NOT IN (1, 2, NULL)
-        │ 展開
-        ▼
- ┌───────────────────────────┐
- │ 5&lt;&gt;1 AND 5&lt;&gt;2 AND 5&lt;&gt;NULL │
- │ true AND true AND NULL    │
- └─────────────┬─────────────┘
-               ▼
-          結果は NULL
-               │
-               ▼
- ┌───────────────────────────┐
- │ WHERE は true のみ通す    │
- │ → id = 5 の行も除外       │
- └───────────────────────────┘
- id=1 → false で除外
- id=5 → NULL  で除外
- どの id でも true にならない → 0 件</pre>
-        <p>リストに一致する値があれば <code>&lt;&gt;</code> のどれかが false になり、AND 全体が false で確定する。一致しなければ残りは true と NULL の AND なので NULL になる。どちらの場合も true にはならない。Postgres のドキュメントも、一致する値が無く右辺に NULL が 1 つでもあれば <code>NOT IN</code> の結果は「true ではなく NULL」になると明記している。</p>
-        <p>サブクエリ版 <code>NOT IN (SELECT user_id FROM withdrawals)</code> も同じだ。サブクエリが返す列に NULL が 1 行でも混じると、外側のどの行も true にならない。テストデータに NULL が無い間は正しく動くので、本番データで初めて発覚しやすい。</p>
+        <h3>KEYS はパターンに関係なく全キーを舐める</h3>
+        <p>問題は、用事が一瞬で終わらないコマンドが列に入ったときだ。<code>KEYS pattern</code> の計算量は O(N) で、N は「パターンに合うキーの数」ではなく「DB にあるキーの総数」である。Redis は全キーを 1 つずつ取り出し、パターンと照合していく。</p>
+        <p>ここで素朴な予想が外れる。<code>KEYS 'cache:user:42*'</code> のように絞り込めば、該当は数件なので軽く終わるように思える。しかし照合するには全キーを見るしかないので、返る件数が 0 件でも仕事量は <code>KEYS *</code> と変わらない（例外は Redis Cluster で、ハッシュタグによりパターンが 1 スロットに限定される場合だけ、そのスロット内のキーに絞って探す）。</p>
+        <p>公式ドキュメントは、入門クラスのノート PC で 100 万キーの DB を約 40 ミリ秒で走査できると書いている。1 回なら短く見えるが、その 40 ミリ秒の間、他の全クライアントのコマンドは 1 つも実行されない。キーが 1,000 万あれば O(N) なので単純計算で 10 倍に伸び、そこへ結果の巨大な配列を組み立てて送る時間も加わる。アプリ側のクライアントに設定した読み取りタイムアウトをこの待ち時間が超えると、ログに並んだタイムアウトになる。読み取り専用であることは、他のコマンドを待たせないことを意味しない。</p>
+        <p>同じ理由で、要素数の多いデータに対する <code>SMEMBERS</code>・<code>HGETALL</code>・<code>SORT</code>・<code>SUNION</code> なども、時間をかけて走ると全員を止める。公式ドキュメントは、各コマンドに書かれた計算量を見てから使う習慣を勧めている。</p>
       </section>
 
       <div class="analogy">
         <div class="box-title">🍱 たとえるなら</div>
-        <p>パーティーの受付で「招待状を出していない人だけ別室に案内して」と頼まれた係員を想像する。招待者リストの 1 行が水濡れで読めない。来場者が「リストのどの名前とも違う」と言い切るには、読めない 1 行とも違うと確かめる必要がある。しかし読めない以上、係員は誰についても「招待していない」とは断言できない。断言できない人は案内しない、という規則に従うと、別室には誰も入らない。</p>
+        <p>レジが 1 台だけのコンビニだ。普段の客はおにぎり 1 個なので列はすぐ流れる。そこへ「この店の全商品の在庫を 1 つずつ数えて読み上げてほしい」と頼む客が来ると、レジ係はその作業を終えるまで次の客の会計ができない。頼んだ商品が棚に 3 個しかないと分かっていても、数える対象は店の全商品である。SCAN は「棚 1 段ぶん数えたら次の客を通し、続きはまた並び直して頼む」というやり方にあたる。</p>
       </div>
 
       <section class="body-section">
-        <h3>NULL に強い書き方: NOT EXISTS と IS DISTINCT FROM</h3>
-        <p>除外を書くときは <code>NOT EXISTS</code> を使う。<code>EXISTS</code> の結果はサブクエリが 1 行以上返すかどうかだけで決まり、行の中身は見ない。そのため右側に NULL があっても、外側の条件は true か false のどちらかに確定する。</p>
-        <pre class="code">-- NULL が混じると 0 件になる
-SELECT * FROM users
-WHERE id NOT IN (SELECT user_id FROM withdrawals);
-
--- NULL があっても意図どおり動く
-SELECT * FROM users u
-WHERE NOT EXISTS (
-  SELECT 1 FROM withdrawals w WHERE w.user_id = u.id
-);</pre>
-        <p>速度面でも差がある。Postgres の公式 Wiki「Don't Do This」は、<code>NOT IN (SELECT ...)</code> はプランナがアンチ結合（「相手側に一致する行が無い行」を結合として求める実行方法）に変換できず、条件によっては O(N²) の実行計画になると注意している。<code>NOT EXISTS</code> ならアンチ結合として実行できる。</p>
-        <p>「NULL 同士も等しいとみなして比べたい」ときは <code>IS DISTINCT FROM</code> を使う。NULL でない値に対しては <code>&lt;&gt;</code> と同じ結果を返し、片方だけ NULL なら true、両方 NULL なら false を返す。たとえば「前回値から変わった行」を探す <code>WHERE new_price &lt;&gt; old_price</code> は、片方が NULL の変化を取りこぼす。<code>WHERE new_price IS DISTINCT FROM old_price</code> に変えると、NULL から値への変化も検出できる。</p>
-        <p>なお Postgres には <code>x = NULL</code> を <code>x IS NULL</code> に書き換える互換設定 <code>transform_null_equals</code> があるが、ドキュメントは標準 SQL に沿うようアプリを直すことを強く勧めている。</p>
+        <h3>SCAN は仕事を小分けにして列を譲る</h3>
+        <p><code>SCAN</code> はキーを少しずつ返すコマンドだ。<strong>カーソル</strong>（「どこまで調べたか」を表す数値）を受け取り、少量のキーと次のカーソルを返す。クライアントは返ってきたカーソルで再び呼び出し、カーソルが 0 に戻ったら一周が完了する。1 回の呼び出しは O(1) で、呼び出しの合間に他のクライアントのコマンドが実行される。</p>
+<pre class="code">SCAN 0 MATCH cache:user:* COUNT 1000
+# 1) "17"        ← 次のカーソル
+# 2) 1) "cache:user:42" ...
+SCAN 17 MATCH cache:user:* COUNT 1000
+# ... カーソルが "0" になるまで繰り返す</pre>
+        <p><code>COUNT</code> は 1 回あたりにする仕事量のヒントで、デフォルトは 10 である。大きくすると往復回数は減るが 1 回の停止は長くなり、小さくすると逆になる。<code>MATCH</code> は要素を取り出した後、返す直前に適用されるフィルタなので、該当が少ないパターンでは空の結果が何度も返る。空が返っても、カーソルが 0 でない限り走査は終わっていない。</p>
+        <p>小分けにした代償として、SCAN の保証は弱い。一周を最後まで回した場合に限り、開始から終了まで存在し続けたキーはどこかで返ると保証されるが、同じキーが複数回返ることがあり、走査中に追加・削除されたキーは返るかどうか分からない。返ったキーで行う処理は、2 回実行しても壊れないもの（削除など）にしておく。</p>
       </section>
 
       <section class="body-section">
-        <h3>WHERE と逆向きに働く場所: CHECK と UNIQUE</h3>
-        <p>ここまでで「unknown は落とされる」と覚えると、制約で裏切られる。Postgres のドキュメントによれば、CHECK 制約は式が true <strong>または NULL</strong> のとき満たされたとみなす。<code>CHECK (price &gt; 0)</code> を付けても、<code>price</code> が NULL の行は <code>NULL &gt; 0</code> が unknown なので挿入できる。WHERE は unknown を「不合格」と扱い、CHECK は「違反と断定できない」と扱って通す。NULL を禁じたいなら <code>NOT NULL</code> 制約を別に付ける。</p>
-        <pre class="code">CREATE TABLE products (
-  price numeric NOT NULL CHECK (price &gt; 0)
-);</pre>
-        <p>UNIQUE 制約も既定では NULL 同士を「等しい」とみなさない。そのため UNIQUE 列でも NULL の行は何行でも入る。<code>(user_id, deleted_at)</code> のような複合 UNIQUE で <code>deleted_at</code> が NULL の行が重複して入るのはこのためだ。Postgres 15 以降は <code>UNIQUE NULLS NOT DISTINCT</code> と書くと NULL を 1 つの値として扱い、NULL の重複を拒否できる。</p>
+        <h3>削除も詰まる: DEL と UNLINK、そして SLOWLOG</h3>
+        <p>列挙の次は削除だ。数百万要素を持つ 1 つのハッシュや集合を <code>DEL</code> すると、メモリの解放がメインスレッドで行われ、その間やはり全員が待つ。<code>UNLINK</code>（Redis 4.0 以降）はキーをキー空間から外す処理だけを O(1) で済ませ、実際のメモリ解放を別スレッドで行う。</p>
+        <pre class="code"># redis.conf の記載値は no。yes にすると DEL が UNLINK と同じ動きになる
+lazyfree-lazy-user-del yes</pre>
+        <p>何が詰まらせたかを後から調べる道具が <strong>SLOWLOG</strong> だ。実行時間が閾値を超えたコマンドを記録するが、ここで測る時間はクライアントとの通信を含まない、スレッドを占有していた実行時間そのものである。redis.conf では閾値 <code>slowlog-log-slower-than</code> が 10000 マイクロ秒（10 ミリ秒）、保持件数 <code>slowlog-max-len</code> が 128 件になっている。閾値を下げるとより短い停止まで拾えるが、記録が増えて古いエントリが早く押し出される。0 にすると全コマンドを記録し、負の値で無効になる。</p>
+        <pre class="code">CONFIG SET slowlog-log-slower-than 5000   # 5ms 超を記録
+SLOWLOG GET 10    # 直近 10 件: ID・時刻・実行時間(μs)・引数・接続元</pre>
+        <p>Redis には <code>io-threads</code> という設定もある（redis.conf の説明ではデフォルトで無効）。これはソケットへの書き込み（設定により読み込みとプロトコル解析も）を別スレッドに分担させるもので、コマンドの実行そのものを並列化するわけではない。KEYS の停止はこの設定では解消しない。</p>
       </section>
 
       <div class="practical">
         <div class="box-title">💼 実務でどう出会うか</div>
-        <p>Rails の <code>User.where.not(country: "UK")</code> は <code>country != 'UK'</code> 相当の SQL になり、Rails の API ドキュメント自身が「nullable な列では nil の行は返らない」と注意している。「UK 以外」に未設定ユーザーも含めたいなら <code>where.not(country: "UK").or(where(country: nil))</code> と NULL を明示的に足す。同様に、ID 配列を組み立てて <code>where.not(id: ids)</code> に渡すコードは <code>NOT IN</code> になるので、配列に <code>nil</code> が混じらないか確かめる。集計の「件数が合わない」問い合わせも、まず条件列に NULL があるかを <code>COUNT(*) FILTER (WHERE col IS NULL)</code> で数えると原因に早く辿り着ける。</p>
+        <p>典型は「パターンでキャッシュを一括削除する」運用スクリプトや管理画面のコードに <code>KEYS</code> が紛れ込むケースだ。Rails の <code>RedisCacheStore#delete_matched</code> は、ソースのコメントに「Redis サーバーをブロックしないよう SCAN でバッチ取得する」とある通り、<code>SCAN</code> で集めて <code>UNLINK</code> で消す実装になっている。自前で書くときもこの形を真似る。アプリ用のユーザーには ACL で <code>KEYS</code> を禁じておくと、コード経由の事故を防げる（<code>ACL SETUSER app on &gt;パスワード ~* +@all -keys</code>）。なお Sidekiq や Action Cable が同じ Redis を使っていれば、キャッシュの操作で詰まった瞬間にそれらも一緒に止まる。原因を探すときは、遅延が出た時刻の <code>SLOWLOG GET</code> を最初に見る。</p>
       </div>
 
       <div class="hands-on">
         <div class="box-title">⌨️ 手を動かす（5 分）</div>
-        <p>公式 Postgres イメージで、除外リストに NULL を 1 行足すだけで <code>NOT IN</code> が 0 件になり、<code>NOT EXISTS</code> は影響を受けないことを確かめる。</p>
-        <pre class="code">docker run --rm -d --name nulltest -e POSTGRES_PASSWORD=pw postgres:17
-sleep 5
-docker exec -i nulltest psql -U postgres &lt;&lt;'SQL'
-\pset null '(null)'
-CREATE TABLE users (id int);
-CREATE TABLE withdrawals (user_id int);
-INSERT INTO users VALUES (1),(2),(3);
-INSERT INTO withdrawals VALUES (1);
-SELECT 'not in' AS q, count(*) FROM users
-  WHERE id NOT IN (SELECT user_id FROM withdrawals);
-INSERT INTO withdrawals VALUES (NULL);
-SELECT 'not in' AS q, count(*) FROM users
-  WHERE id NOT IN (SELECT user_id FROM withdrawals);
-SELECT 'not exists' AS q, count(*) FROM users u
-  WHERE NOT EXISTS (SELECT 1 FROM withdrawals w
-                    WHERE w.user_id = u.id);
-SELECT NULL = NULL AS eq,
-       NULL IS NOT DISTINCT FROM NULL AS not_distinct,
-       2 NOT IN (1, NULL) AS not_in;
-SQL
-docker rm -f nulltest</pre>
-        <p>最初の <code>NOT IN</code> は 2 件、NULL を足した後は 0 件になる。<code>NOT EXISTS</code> は NULL があっても 2 件のままだ。最後の行では <code>eq</code> と <code>not_in</code> が <code>(null)</code>、<code>not_distinct</code> が <code>t</code> と表示され、比較演算子と専用述語の違いが見える。</p>
+        <p>100 万キーを入れた Redis で、レイテンシを計測しながら <code>KEYS</code> と <code>SCAN</code> を叩き比べる。まず Redis を起動してキーを投入する（Lua スクリプトは実行中に他の処理を全て止めるので、これ自体も数秒ブロックする）。</p>
+        <pre class="code">docker run -d --name redis-keys redis:7
+docker exec redis-keys redis-cli EVAL "for i=1,1000000 do redis.call('SET','user:'..i,i) end" 0
+docker exec redis-keys redis-cli DBSIZE
+
+# ターミナル A: 往復レイテンシを計測し続ける（Ctrl-C で止める）
+docker exec -it redis-keys redis-cli --latency
+
+# ターミナル B: 該当 11 件だけのパターンで KEYS、次に SCAN
+docker exec redis-keys redis-cli KEYS 'user:99999*'
+docker exec redis-keys redis-cli --scan --pattern 'user:99999*'
+docker exec redis-keys redis-cli SLOWLOG GET 3
+
+docker rm -f redis-keys</pre>
+        <p>KEYS を叩いた瞬間、ターミナル A の <code>max</code> が跳ね上がるはずだ。返るのは 11 件なのに、全 100 万キーを調べた時間だけ A の PING が待たされている。<code>--scan</code> は内部で SCAN を繰り返すので、合計の仕事量は同じでも A の max はほとんど動かない。<code>SLOWLOG GET</code> には、投入に使った <code>EVAL</code> と <code>KEYS</code> がマイクロ秒単位の実行時間つきで記録されている。</p>
       </div>
 
       <div class="misconceptions">
         <div class="box-title">🙅 よくある誤解</div>
         <ul>
-          <li><span class="wrong">NULL は空文字や 0 と同じような「空の値」だ</span> — SQL の NULL は「値が分からない」印で、比較すると結果も unknown になる。<code>''</code> や <code>0</code> は比較できる普通の値である</li>
-          <li><span class="wrong"><code>WHERE cond</code> と <code>WHERE NOT cond</code> で全行を二分できる</span> — cond が unknown の行はどちらにも出ない。全行を分けたいなら <code>IS NULL</code> の場合を 3 つ目として明示する</li>
-          <li><span class="wrong"><code>CHECK (price &gt; 0)</code> を付ければ不正な price は入らない</span> — CHECK は NULL の結果を合格扱いするので NULL は入る。禁止するには <code>NOT NULL</code> が別途要る</li>
+          <li><span class="wrong">パターンを細かく絞れば KEYS は軽くなる</span> — KEYS の仕事量は DB の全キー数に比例する。返る件数が 0 件でも全キーを照合する</li>
+          <li><span class="wrong">読み取り専用のコマンドなら他の処理には影響しない</span> — Redis はコマンドを 1 本のスレッドで順に実行するので、読み取りでも時間のかかるコマンドは実行中ずっと他の全コマンドを待たせる</li>
+          <li><span class="wrong"><code>io-threads</code> を増やせば遅いコマンドの影響も分散される</span> — I/O スレッドが分担するのはソケットの読み書きで、コマンドの実行はメインスレッドのまま。遅いコマンドを避けるしかない</li>
         </ul>
       </div>
 
       <div class="glossary">
         <div class="box-title">📖 用語ミニ辞典</div>
         <dl>
-          <dt>三値論理</dt><dd>真偽値に true・false に加えて unknown（NULL）を持つ論理体系。SQL の条件式はこれで評価される</dd>
-          <dt>NULL</dt><dd>SQL で「値が分からない・存在しない」ことを表す印。比較演算子に渡すと結果は unknown になる</dd>
-          <dt>NOT EXISTS</dt><dd>サブクエリが 1 行も返さないとき true になる述語。行の中身を見ないので NULL の影響を受けない</dd>
-          <dt>IS DISTINCT FROM</dt><dd>NULL も 1 つの値として比べる「等しくない」。片方だけ NULL なら true、両方 NULL なら false</dd>
-          <dt>アンチ結合</dt><dd>相手側に一致する行が存在しない行だけを返す結合の実行方法。NOT EXISTS はこれで実行できる</dd>
+          <dt>多重化</dt><dd>1 本のスレッドで多数の接続を監視し、データが届いた接続から順に処理する方式。Redis や Node.js が採用している</dd>
+          <dt>KEYS</dt><dd>パターンに合うキーを全て返すコマンド。DB の全キーを調べる O(N) で、公式にデバッグ用途とされている</dd>
+          <dt>SCAN</dt><dd>カーソルを使ってキーを少しずつ返すコマンド。1 回は O(1) で、重複して返ることがある</dd>
+          <dt>カーソル</dt><dd>SCAN が「どこまで調べたか」を表す数値。0 から始め、0 が返ったら一周完了</dd>
+          <dt>UNLINK</dt><dd>キーを即座にキー空間から外し、メモリ解放を別スレッドで行う削除コマンド</dd>
+          <dt>SLOWLOG</dt><dd>実行時間が閾値を超えたコマンドを記録する仕組み。通信時間を含まない実行時間を測る</dd>
         </dl>
       </div>
 
       <div class="further-reading">
         <div class="box-title">🔗 もっと深く</div>
         <ul>
-          <li><a href="https://www.postgresql.org/docs/current/functions-subquery.html">PostgreSQL: Subquery Expressions</a> — IN / NOT IN が NULL を含むと true・false ではなく NULL を返す規則が明記されている</li>
-          <li><a href="https://www.postgresql.org/docs/current/functions-comparison.html">PostgreSQL: Comparison Functions and Operators</a> — <code>= NULL</code> を書いてはいけない理由と IS DISTINCT FROM の真理表</li>
-          <li><a href="https://wiki.postgresql.org/wiki/Don%27t_Do_This">PostgreSQL Wiki: Don't Do This</a> — 「Don't use NOT IN」の節で NULL と性能の両面から NOT EXISTS を勧めている</li>
-          <li><a href="https://www.postgresql.org/docs/current/ddl-constraints.html">PostgreSQL: Constraints</a> — CHECK が NULL を通す規則と UNIQUE NULLS NOT DISTINCT の説明</li>
+          <li><a href="https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/latency/">Redis: Diagnosing latency issues</a> — シングルスレッド設計で遅いコマンドが全員を待たせる理由と、KEYS が典型原因である旨の公式解説</li>
+          <li><a href="https://redis.io/docs/latest/commands/scan/">Redis: SCAN</a> — カーソルの仕組み、COUNT・MATCH の挙動、重複や取りこぼしに関する保証の正確な定義</li>
+          <li><a href="https://redis.io/docs/latest/commands/keys/">Redis: KEYS</a> — 計算量と「アプリのコードで使うな」という警告、Cluster でのスロット限定の最適化</li>
+          <li><a href="https://redis.io/docs/latest/commands/slowlog-get/">Redis: SLOWLOG GET</a> — 記録される実行時間の定義と各エントリの中身</li>
         </ul>
       </div>
     </article>
@@ -182,6 +156,11 @@ docker rm -f nulltest</pre>
     <!-- recent:start -->
     <section class="section recent-articles">
       <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-11-29.html">除外リストに NULL が 1 つ混じっただけなのに、なぜ NOT IN の結果は 0 件になるのか？</a></h3>
+        <div class="summary">SQL は true・false・unknown の三値論理で動き WHERE は true の行だけを返すため、NULL を 1 つ含む NOT IN は 0 件になる。NOT EXISTS・IS DISTINCT FROM での回避と、CHECK・UNIQUE が NULL を通す逆向きの規則まで。</div>
+        <div class="meta"><span class="tag tag-db">DB</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-11-29</span></div>
+      </div>
       <div class="card">
         <h3><a href="archive/2026-11-28.html">同じ ORDER BY name なのに、なぜ手元と本番で並び順が変わるのか？</a></h3>
         <div class="summary">文字列の大小を決める collation は DB 作成時の環境変数で固定され、C と en_US.utf8 の違いや OS 更新による規則変更が ORDER BY・インデックス・LIKE の挙動を変える仕組みを解説する。</div>
@@ -196,11 +175,6 @@ docker rm -f nulltest</pre>
         <h3><a href="archive/2026-11-26.html">初めての接続では「yes」で通すのに、なぜ SSH は鍵が変わった途端に接続を拒否するのか？</a></h3>
         <div class="summary">SSH サーバーはホスト鍵で接続ごとに署名し、クライアントは known_hosts の記録と照合する。初回の yes は TOFU による信頼の登録で、鍵の不一致は中間者攻撃と区別できないため拒否される仕組みと、StrictHostKeyChecking の各値・正しい鍵の更新手順。</div>
         <div class="meta"><span class="tag tag-security">Security</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-11-26</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-11-25.html">巨大なログを rm したのに、なぜ df の空き容量は 1 バイトも増えないのか？</a></h3>
-        <div class="summary">rm が消すのはディレクトリの名前だけで、ファイルを開いているプロセスがいる間は実体が残り続ける。du と df の食い違い、lsof +L1 での発見と /proc 経由の切り詰め、logrotate の create と copytruncate の違いまで。</div>
-        <div class="meta"><span class="tag tag-infra">Infra</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-11-25</span></div>
       </div>
       <div class="recent-more"><a href="archive/">アーカイブですべて見る →</a></div>
     </section>

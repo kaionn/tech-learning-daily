@@ -38,8 +38,8 @@
         <span class="row-label">カテゴリ</span>
         <button class="chip on" data-cat="">すべて</button>
         <button class="chip" data-cat="container">Container <span class="chip-count">20</span></button>
+        <button class="chip" data-cat="db">DB <span class="chip-count">19</span></button>
         <button class="chip" data-cat="network">Network <span class="chip-count">19</span></button>
-        <button class="chip" data-cat="db">DB <span class="chip-count">18</span></button>
         <button class="chip" data-cat="lang">Lang <span class="chip-count">17</span></button>
         <button class="chip" data-cat="security">Security <span class="chip-count">11</span></button>
         <button class="chip" data-cat="arch">Arch <span class="chip-count">10</span></button>
@@ -63,6 +63,13 @@
 
     <section class="section month" data-month="2026-11">
       <div class="section-title">2026 年 11 月 <span class="count"></span></div>
+      <div class="card" data-cat="db" data-diff="基礎"
+           data-search="keys * を 1 回叩いただけなのに、なぜ redis の全クライアントがタイムアウトするのか？ redis はコマンドを 1 本のメインスレッドで順に実行するため、パターンに関係なく全キーを調べる keys は実行中ほかの全クライアントを待たせる。scan のカーソルと保証、del と unlink の違い、slowlog での原因調査、io-threads では解消しない理由まで。" data-terms="多重化 / KEYS / SCAN / カーソル / UNLINK / SLOWLOG">
+        <h3><a href="2026-11-30.html">KEYS * を 1 回叩いただけなのに、なぜ Redis の全クライアントがタイムアウトするのか？</a></h3>
+        <div class="summary">Redis はコマンドを 1 本のメインスレッドで順に実行するため、パターンに関係なく全キーを調べる KEYS は実行中ほかの全クライアントを待たせる。SCAN のカーソルと保証、DEL と UNLINK の違い、SLOWLOG での原因調査、io-threads では解消しない理由まで。</div>
+        <div class="term-hit"></div>
+        <div class="meta"><span class="tag tag-db">DB</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-11-30</span></div>
+      </div>
       <div class="card" data-cat="db" data-diff="基礎"
            data-search="除外リストに null が 1 つ混じっただけなのに、なぜ not in の結果は 0 件になるのか？ sql は true・false・unknown の三値論理で動き where は true の行だけを返すため、null を 1 つ含む not in は 0 件になる。not exists・is distinct from での回避と、check・unique が null を通す逆向きの規則まで。" data-terms="三値論理 / NULL / NOT EXISTS / IS DISTINCT FROM / アンチ結合">
         <h3><a href="2026-11-29.html">除外リストに NULL が 1 つ混じっただけなのに、なぜ NOT IN の結果は 0 件になるのか？</a></h3>

@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-11-29T11:24:01+09:00</updated>
+  <updated>2026-11-30T11:50:18+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>KEYS * を 1 回叩いただけなのに、なぜ Redis の全クライアントがタイムアウトするのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-11-30.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-11-30.html</id>
+    <updated>2026-11-30T11:50:18+09:00</updated>
+    <summary>Redis はコマンドを 1 本のスレッドで順に実行するため、全キーを舐める KEYS は実行中ほかの全クライアントを待たせる。列挙は SCAN、削除は UNLINK、調査は SLOWLOG を使う。</summary>
+  </entry>
   <entry>
     <title>除外リストに NULL が 1 つ混じっただけなのに、なぜ NOT IN の結果は 0 件になるのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-11-29.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-11-17.html</id>
     <updated>2026-11-17T13:04:10+09:00</updated>
     <summary>transaction pooling は接続をトランザクションごとに貸し替えるため、接続に住む prepared statement・SET・advisory lock が別の接続へ届いて壊れる。1.21 以降の対応範囲とドライバ設定で合わせる。</summary>
-  </entry>
-  <entry>
-    <title>AWS の鍵は渡していないのに、なぜ署名付き URL だけで非公開の S3 ファイルを落とせるのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-11-16.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-11-16.html</id>
-    <updated>2026-11-16T10:14:00+09:00</updated>
-    <summary>署名付き URL は鍵ではなく条件と HMAC 署名を運び、S3 が同じ計算をやり直して照合する。権限は作成者のもので、一時認証情報なら早く切れ、1 本だけの取り消しはできない。</summary>
   </entry>
 </feed>

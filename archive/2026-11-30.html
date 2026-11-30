@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — KEYS * を 1 回叩いただけなのに、なぜ Redis の全クライアントがタイムアウトするのか？</title>
+  <meta name="description" content="Redis はコマンドを 1 本のスレッドで順番に実行するため、全キーを舐める KEYS は実行中ほかの全クライアントを待たせる。SCAN・UNLINK・SLOWLOG での回避と調査の方法。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — KEYS * を 1 回叩いただけなのに、なぜ Redis の全クライアントがタイムアウトするのか？">
+  <meta property="og:description" content="Redis はコマンドを 1 本のスレッドで順番に実行するため、全キーを舐める KEYS は実行中ほかの全クライアントを待たせる。SCAN・UNLINK・SLOWLOG での回避と調査の方法。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-11-30.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-11-30 (Mon) — 第 136 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-db">DB</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">KEYS * を 1 回叩いただけなのに、なぜ Redis の全クライアントがタイムアウトするのか？</h2>
+      <p class="lead">古いキャッシュを消したくて、本番の Redis に <code>redis-cli KEYS 'cache:user:*'</code> を打った。読み取り専用のコマンドで、何も書き換えていない。それなのに同じ瞬間、Web アプリのログに Redis のタイムアウトが並び、Sidekiq のジョブまで詰まった。キーの一覧を見ただけで、なぜ関係のないリクエストまで止まるのだろうか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>Redis はコマンドを 1 本のメインスレッドで 1 つずつ順に実行するので、遅いコマンドが 1 つ走っている間は他の全クライアントのコマンドが待たされる</li>
+          <li><code>KEYS</code> はパターンに関係なく DB の全キーを調べる O(N) のコマンドで、キーが多いほどこの「全員待ち」が長くなる</li>
+          <li>キーの列挙は小分けに進む <code>SCAN</code>、大きなキーの削除は <code>UNLINK</code> を使い、何が詰まらせたかは <code>SLOWLOG</code> で確かめる</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>Redis はコマンドを 1 本のスレッドで順番に実行する</h3>
+        <p>Redis の公式ドキュメントは、自身を「ほぼシングルスレッド」の設計だと説明している。1 つのプロセスが <strong>多重化</strong>（1 本のスレッドで多数の接続を監視し、データが届いた接続から順に処理する方式）で全クライアントの要求を捌く。ある瞬間に実行しているコマンドは常に 1 つで、全ての要求は順番に処理される。</p>
+        <p>「ほぼ」と付くのは、ディスク I/O など一部の重い処理を Redis 2.4 以降は裏のスレッドに逃がしているからだ。ただしドキュメントは、それでも全ての要求を 1 本のスレッドで処理する事実は変わらないと明記している。Node.js のイベントループと同じ形である。</p>
+        <p>それでも Redis が速いのは、<code>GET</code> や <code>SET</code> のような普通のコマンドがメモリ上の操作だけで終わり、1 回の処理時間が短いからだ。1 本の列に並んでいても、前の人の用事が一瞬で終われば待ち時間は気にならない。</p>
+        <pre class="diagram">client A ─┐
+client B ─┼─▶ event loop ─▶ ┌─────────────┐
+client C ─┘   (多重化)      │ main thread │
+                            │ 1 cmd ずつ  │
+                            └─────────────┘
+時間 ──────────────────────────────▶
+ GET  SET  [ KEYS * ........... ]  GET
+  A    B      C の KEYS 実行中、    A は
+              A・B の新しい要求は   ここで
+              列で待たされる        やっと</pre>
+      </section>
+
+      <section class="body-section">
+        <h3>KEYS はパターンに関係なく全キーを舐める</h3>
+        <p>問題は、用事が一瞬で終わらないコマンドが列に入ったときだ。<code>KEYS pattern</code> の計算量は O(N) で、N は「パターンに合うキーの数」ではなく「DB にあるキーの総数」である。Redis は全キーを 1 つずつ取り出し、パターンと照合していく。</p>
+        <p>ここで素朴な予想が外れる。<code>KEYS 'cache:user:42*'</code> のように絞り込めば、該当は数件なので軽く終わるように思える。しかし照合するには全キーを見るしかないので、返る件数が 0 件でも仕事量は <code>KEYS *</code> と変わらない（例外は Redis Cluster で、ハッシュタグによりパターンが 1 スロットに限定される場合だけ、そのスロット内のキーに絞って探す）。</p>
+        <p>公式ドキュメントは、入門クラスのノート PC で 100 万キーの DB を約 40 ミリ秒で走査できると書いている。1 回なら短く見えるが、その 40 ミリ秒の間、他の全クライアントのコマンドは 1 つも実行されない。キーが 1,000 万あれば O(N) なので単純計算で 10 倍に伸び、そこへ結果の巨大な配列を組み立てて送る時間も加わる。アプリ側のクライアントに設定した読み取りタイムアウトをこの待ち時間が超えると、ログに並んだタイムアウトになる。読み取り専用であることは、他のコマンドを待たせないことを意味しない。</p>
+        <p>同じ理由で、要素数の多いデータに対する <code>SMEMBERS</code>・<code>HGETALL</code>・<code>SORT</code>・<code>SUNION</code> なども、時間をかけて走ると全員を止める。公式ドキュメントは、各コマンドに書かれた計算量を見てから使う習慣を勧めている。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>レジが 1 台だけのコンビニだ。普段の客はおにぎり 1 個なので列はすぐ流れる。そこへ「この店の全商品の在庫を 1 つずつ数えて読み上げてほしい」と頼む客が来ると、レジ係はその作業を終えるまで次の客の会計ができない。頼んだ商品が棚に 3 個しかないと分かっていても、数える対象は店の全商品である。SCAN は「棚 1 段ぶん数えたら次の客を通し、続きはまた並び直して頼む」というやり方にあたる。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>SCAN は仕事を小分けにして列を譲る</h3>
+        <p><code>SCAN</code> はキーを少しずつ返すコマンドだ。<strong>カーソル</strong>（「どこまで調べたか」を表す数値）を受け取り、少量のキーと次のカーソルを返す。クライアントは返ってきたカーソルで再び呼び出し、カーソルが 0 に戻ったら一周が完了する。1 回の呼び出しは O(1) で、呼び出しの合間に他のクライアントのコマンドが実行される。</p>
+<pre class="code">SCAN 0 MATCH cache:user:* COUNT 1000
+# 1) "17"        ← 次のカーソル
+# 2) 1) "cache:user:42" ...
+SCAN 17 MATCH cache:user:* COUNT 1000
+# ... カーソルが "0" になるまで繰り返す</pre>
+        <p><code>COUNT</code> は 1 回あたりにする仕事量のヒントで、デフォルトは 10 である。大きくすると往復回数は減るが 1 回の停止は長くなり、小さくすると逆になる。<code>MATCH</code> は要素を取り出した後、返す直前に適用されるフィルタなので、該当が少ないパターンでは空の結果が何度も返る。空が返っても、カーソルが 0 でない限り走査は終わっていない。</p>
+        <p>小分けにした代償として、SCAN の保証は弱い。一周を最後まで回した場合に限り、開始から終了まで存在し続けたキーはどこかで返ると保証されるが、同じキーが複数回返ることがあり、走査中に追加・削除されたキーは返るかどうか分からない。返ったキーで行う処理は、2 回実行しても壊れないもの（削除など）にしておく。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>削除も詰まる: DEL と UNLINK、そして SLOWLOG</h3>
+        <p>列挙の次は削除だ。数百万要素を持つ 1 つのハッシュや集合を <code>DEL</code> すると、メモリの解放がメインスレッドで行われ、その間やはり全員が待つ。<code>UNLINK</code>（Redis 4.0 以降）はキーをキー空間から外す処理だけを O(1) で済ませ、実際のメモリ解放を別スレッドで行う。</p>
+        <pre class="code"># redis.conf の記載値は no。yes にすると DEL が UNLINK と同じ動きになる
+lazyfree-lazy-user-del yes</pre>
+        <p>何が詰まらせたかを後から調べる道具が <strong>SLOWLOG</strong> だ。実行時間が閾値を超えたコマンドを記録するが、ここで測る時間はクライアントとの通信を含まない、スレッドを占有していた実行時間そのものである。redis.conf では閾値 <code>slowlog-log-slower-than</code> が 10000 マイクロ秒（10 ミリ秒）、保持件数 <code>slowlog-max-len</code> が 128 件になっている。閾値を下げるとより短い停止まで拾えるが、記録が増えて古いエントリが早く押し出される。0 にすると全コマンドを記録し、負の値で無効になる。</p>
+        <pre class="code">CONFIG SET slowlog-log-slower-than 5000   # 5ms 超を記録
+SLOWLOG GET 10    # 直近 10 件: ID・時刻・実行時間(μs)・引数・接続元</pre>
+        <p>Redis には <code>io-threads</code> という設定もある（redis.conf の説明ではデフォルトで無効）。これはソケットへの書き込み（設定により読み込みとプロトコル解析も）を別スレッドに分担させるもので、コマンドの実行そのものを並列化するわけではない。KEYS の停止はこの設定では解消しない。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>典型は「パターンでキャッシュを一括削除する」運用スクリプトや管理画面のコードに <code>KEYS</code> が紛れ込むケースだ。Rails の <code>RedisCacheStore#delete_matched</code> は、ソースのコメントに「Redis サーバーをブロックしないよう SCAN でバッチ取得する」とある通り、<code>SCAN</code> で集めて <code>UNLINK</code> で消す実装になっている。自前で書くときもこの形を真似る。アプリ用のユーザーには ACL で <code>KEYS</code> を禁じておくと、コード経由の事故を防げる（<code>ACL SETUSER app on &gt;パスワード ~* +@all -keys</code>）。なお Sidekiq や Action Cable が同じ Redis を使っていれば、キャッシュの操作で詰まった瞬間にそれらも一緒に止まる。原因を探すときは、遅延が出た時刻の <code>SLOWLOG GET</code> を最初に見る。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>100 万キーを入れた Redis で、レイテンシを計測しながら <code>KEYS</code> と <code>SCAN</code> を叩き比べる。まず Redis を起動してキーを投入する（Lua スクリプトは実行中に他の処理を全て止めるので、これ自体も数秒ブロックする）。</p>
+        <pre class="code">docker run -d --name redis-keys redis:7
+docker exec redis-keys redis-cli EVAL "for i=1,1000000 do redis.call('SET','user:'..i,i) end" 0
+docker exec redis-keys redis-cli DBSIZE
+
+# ターミナル A: 往復レイテンシを計測し続ける（Ctrl-C で止める）
+docker exec -it redis-keys redis-cli --latency
+
+# ターミナル B: 該当 11 件だけのパターンで KEYS、次に SCAN
+docker exec redis-keys redis-cli KEYS 'user:99999*'
+docker exec redis-keys redis-cli --scan --pattern 'user:99999*'
+docker exec redis-keys redis-cli SLOWLOG GET 3
+
+docker rm -f redis-keys</pre>
+        <p>KEYS を叩いた瞬間、ターミナル A の <code>max</code> が跳ね上がるはずだ。返るのは 11 件なのに、全 100 万キーを調べた時間だけ A の PING が待たされている。<code>--scan</code> は内部で SCAN を繰り返すので、合計の仕事量は同じでも A の max はほとんど動かない。<code>SLOWLOG GET</code> には、投入に使った <code>EVAL</code> と <code>KEYS</code> がマイクロ秒単位の実行時間つきで記録されている。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">パターンを細かく絞れば KEYS は軽くなる</span> — KEYS の仕事量は DB の全キー数に比例する。返る件数が 0 件でも全キーを照合する</li>
+          <li><span class="wrong">読み取り専用のコマンドなら他の処理には影響しない</span> — Redis はコマンドを 1 本のスレッドで順に実行するので、読み取りでも時間のかかるコマンドは実行中ずっと他の全コマンドを待たせる</li>
+          <li><span class="wrong"><code>io-threads</code> を増やせば遅いコマンドの影響も分散される</span> — I/O スレッドが分担するのはソケットの読み書きで、コマンドの実行はメインスレッドのまま。遅いコマンドを避けるしかない</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>多重化</dt><dd>1 本のスレッドで多数の接続を監視し、データが届いた接続から順に処理する方式。Redis や Node.js が採用している</dd>
+          <dt>KEYS</dt><dd>パターンに合うキーを全て返すコマンド。DB の全キーを調べる O(N) で、公式にデバッグ用途とされている</dd>
+          <dt>SCAN</dt><dd>カーソルを使ってキーを少しずつ返すコマンド。1 回は O(1) で、重複して返ることがある</dd>
+          <dt>カーソル</dt><dd>SCAN が「どこまで調べたか」を表す数値。0 から始め、0 が返ったら一周完了</dd>
+          <dt>UNLINK</dt><dd>キーを即座にキー空間から外し、メモリ解放を別スレッドで行う削除コマンド</dd>
+          <dt>SLOWLOG</dt><dd>実行時間が閾値を超えたコマンドを記録する仕組み。通信時間を含まない実行時間を測る</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/latency/">Redis: Diagnosing latency issues</a> — シングルスレッド設計で遅いコマンドが全員を待たせる理由と、KEYS が典型原因である旨の公式解説</li>
+          <li><a href="https://redis.io/docs/latest/commands/scan/">Redis: SCAN</a> — カーソルの仕組み、COUNT・MATCH の挙動、重複や取りこぼしに関する保証の正確な定義</li>
+          <li><a href="https://redis.io/docs/latest/commands/keys/">Redis: KEYS</a> — 計算量と「アプリのコードで使うな」という警告、Cluster でのスロット限定の最適化</li>
+          <li><a href="https://redis.io/docs/latest/commands/slowlog-get/">Redis: SLOWLOG GET</a> — 記録される実行時間の定義と各エントリの中身</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>
