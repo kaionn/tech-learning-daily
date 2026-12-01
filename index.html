@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tech Learning Daily — KEYS * を 1 回叩いただけなのに、なぜ Redis の全クライアントがタイムアウトするのか？</title>
-  <meta name="description" content="Redis はコマンドを 1 本のスレッドで順番に実行するため、全キーを舐める KEYS は実行中ほかの全クライアントを待たせる。SCAN・UNLINK・SLOWLOG での回避と調査の方法。">
+  <title>Tech Learning Daily — 「戻る」を押しただけなのに、なぜ JS は 1 行も動かずに古い画面が出てくるのか？</title>
+  <meta name="description" content="ブラウザの「戻る」は、ページを JS ヒープごと凍結保存した bfcache から復元されることがあり、load も useEffect も再実行されない。pageshow の persisted で検知して最新化する。">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Tech Learning Daily">
-  <meta property="og:title" content="Tech Learning Daily — KEYS * を 1 回叩いただけなのに、なぜ Redis の全クライアントがタイムアウトするのか？">
-  <meta property="og:description" content="Redis はコマンドを 1 本のスレッドで順番に実行するため、全キーを舐める KEYS は実行中ほかの全クライアントを待たせる。SCAN・UNLINK・SLOWLOG での回避と調査の方法。">
+  <meta property="og:title" content="Tech Learning Daily — 「戻る」を押しただけなのに、なぜ JS は 1 行も動かずに古い画面が出てくるのか？">
+  <meta property="og:description" content="ブラウザの「戻る」は、ページを JS ヒープごと凍結保存した bfcache から復元されることがあり、load も useEffect も再実行されない。pageshow の persisted で検知して最新化する。">
   <meta property="og:url" content="https://tech-learn.kaion-lab.com/">
   <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -22,133 +22,144 @@
   <div class="container">
     <header>
       <h1>Tech Learning Daily</h1>
-      <div class="date">2026-11-30 (Mon) — 第 136 号</div>
+      <div class="date">2026-12-01 (Tue) — 第 137 号</div>
       <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
     </header>
 
     <article class="article">
       <div class="meta-bar">
-        <span class="tag tag-db">DB</span>
+        <span class="tag tag-frontend">Frontend</span>
         <span class="difficulty">🌿 基礎</span>
         <span class="read-time">⏱ 約 7 分</span>
       </div>
-      <h2 class="article-title">KEYS * を 1 回叩いただけなのに、なぜ Redis の全クライアントがタイムアウトするのか？</h2>
-      <p class="lead">古いキャッシュを消したくて、本番の Redis に <code>redis-cli KEYS 'cache:user:*'</code> を打った。読み取り専用のコマンドで、何も書き換えていない。それなのに同じ瞬間、Web アプリのログに Redis のタイムアウトが並び、Sidekiq のジョブまで詰まった。キーの一覧を見ただけで、なぜ関係のないリクエストまで止まるのだろうか。</p>
+      <h2 class="article-title">「戻る」を押しただけなのに、なぜ JS は 1 行も動かずに古い画面が出てくるのか？</h2>
+      <p class="lead">カート画面で商品を消し、商品詳細ページへ移ってからブラウザの「戻る」を押した。すると消したはずの商品がカートに並んでいる。<code>useEffect</code> の中で API を呼んで最新のカートを取り直しているはずなのに、デバッグ用の <code>console.log</code> すら出ない。戻っただけのページで、なぜコードが 1 行も実行されないのだろうか。</p>
 
       <div class="tldr">
         <div class="box-title">🎯 3 行まとめ</div>
         <ul>
-          <li>Redis はコマンドを 1 本のメインスレッドで 1 つずつ順に実行するので、遅いコマンドが 1 つ走っている間は他の全クライアントのコマンドが待たされる</li>
-          <li><code>KEYS</code> はパターンに関係なく DB の全キーを調べる O(N) のコマンドで、キーが多いほどこの「全員待ち」が長くなる</li>
-          <li>キーの列挙は小分けに進む <code>SCAN</code>、大きなキーの削除は <code>UNLINK</code> を使い、何が詰まらせたかは <code>SLOWLOG</code> で確かめる</li>
+          <li>ブラウザは離れたページを JS ヒープごとメモリに凍結しておき、「戻る」「進む」でそのまま解凍することがある。これが bfcache（back/forward cache）である</li>
+          <li>解凍されたページではスクリプトの再実行も <code>load</code> も <code>useEffect</code> も起きず、離れた瞬間の画面とデータがそのまま出てくる</li>
+          <li>復元は <code>pageshow</code> イベントの <code>event.persisted</code> で検知して最新化し、<code>unload</code> リスナーなど bfcache を妨げる書き方は避ける</li>
         </ul>
       </div>
 
       <section class="body-section">
-        <h3>Redis はコマンドを 1 本のスレッドで順番に実行する</h3>
-        <p>Redis の公式ドキュメントは、自身を「ほぼシングルスレッド」の設計だと説明している。1 つのプロセスが <strong>多重化</strong>（1 本のスレッドで多数の接続を監視し、データが届いた接続から順に処理する方式）で全クライアントの要求を捌く。ある瞬間に実行しているコマンドは常に 1 つで、全ての要求は順番に処理される。</p>
-        <p>「ほぼ」と付くのは、ディスク I/O など一部の重い処理を Redis 2.4 以降は裏のスレッドに逃がしているからだ。ただしドキュメントは、それでも全ての要求を 1 本のスレッドで処理する事実は変わらないと明記している。Node.js のイベントループと同じ形である。</p>
-        <p>それでも Redis が速いのは、<code>GET</code> や <code>SET</code> のような普通のコマンドがメモリ上の操作だけで終わり、1 回の処理時間が短いからだ。1 本の列に並んでいても、前の人の用事が一瞬で終われば待ち時間は気にならない。</p>
-        <pre class="diagram">client A ─┐
-client B ─┼─▶ event loop ─▶ ┌─────────────┐
-client C ─┘   (多重化)      │ main thread │
-                            │ 1 cmd ずつ  │
-                            └─────────────┘
-時間 ──────────────────────────────▶
- GET  SET  [ KEYS * ........... ]  GET
-  A    B      C の KEYS 実行中、    A は
-              A・B の新しい要求は   ここで
-              列で待たされる        やっと</pre>
+        <h3>「戻る」には 2 つの経路がある</h3>
+        <p>「戻る」を押したときの動きは 1 通りではない。1 つ目は、前のページを最初から読み込み直す経路だ。HTML を（HTTP キャッシュかサーバーから）取得し、スクリプトを頭から実行し、<code>DOMContentLoaded</code> と <code>load</code> が発火する。普段イメージする「ページを開く」と同じ流れである。</p>
+        <p>2 つ目が <strong>bfcache</strong>（back/forward cache: 離れたページを丸ごとメモリに保存しておき、履歴移動で復元する仕組み）だ。web.dev の解説によれば、bfcache が保存するのはページ全体のスナップショットで、<strong>JS ヒープ</strong>（変数やオブジェクトが置かれているメモリ領域）も含む。保留中のタイマーや未解決の Promise は一時停止され、復元されると再開する。Chrome はバージョン 96 からこの仕組みを持っている。</p>
+        <p>名前に「キャッシュ」と付くので HTTP キャッシュの仲間に思えるが、別物だ。HTTP キャッシュが保存するのはレスポンス（HTML や画像のバイト列）だけで、使えば上の 1 つ目の経路でスクリプトが再実行される。bfcache は「実行途中のページ」そのものを保存している。</p>
+        <pre class="diagram">  カート ──link──▶ 商品詳細
+    │                 │
+    ▼ pagehide        │ 「戻る」
+ ┌──────────────┐     │
+ │ bfcache      │◀────┘
+ │ DOM+JS ヒープ│
+ │ タイマー停止 │
+ └──────┬───────┘
+        ▼
+   まだ残っていた？
+   ├─ yes ▶ 解凍して表示
+   │        pageshow
+   │        persisted: true
+   └─ no ─▶ HTML を取り直し
+            script・load・
+            useEffect も再実行</pre>
       </section>
 
       <section class="body-section">
-        <h3>KEYS はパターンに関係なく全キーを舐める</h3>
-        <p>問題は、用事が一瞬で終わらないコマンドが列に入ったときだ。<code>KEYS pattern</code> の計算量は O(N) で、N は「パターンに合うキーの数」ではなく「DB にあるキーの総数」である。Redis は全キーを 1 つずつ取り出し、パターンと照合していく。</p>
-        <p>ここで素朴な予想が外れる。<code>KEYS 'cache:user:42*'</code> のように絞り込めば、該当は数件なので軽く終わるように思える。しかし照合するには全キーを見るしかないので、返る件数が 0 件でも仕事量は <code>KEYS *</code> と変わらない（例外は Redis Cluster で、ハッシュタグによりパターンが 1 スロットに限定される場合だけ、そのスロット内のキーに絞って探す）。</p>
-        <p>公式ドキュメントは、入門クラスのノート PC で 100 万キーの DB を約 40 ミリ秒で走査できると書いている。1 回なら短く見えるが、その 40 ミリ秒の間、他の全クライアントのコマンドは 1 つも実行されない。キーが 1,000 万あれば O(N) なので単純計算で 10 倍に伸び、そこへ結果の巨大な配列を組み立てて送る時間も加わる。アプリ側のクライアントに設定した読み取りタイムアウトをこの待ち時間が超えると、ログに並んだタイムアウトになる。読み取り専用であることは、他のコマンドを待たせないことを意味しない。</p>
-        <p>同じ理由で、要素数の多いデータに対する <code>SMEMBERS</code>・<code>HGETALL</code>・<code>SORT</code>・<code>SUNION</code> なども、時間をかけて走ると全員を止める。公式ドキュメントは、各コマンドに書かれた計算量を見てから使う習慣を勧めている。</p>
+        <h3>解凍されたページでは「初期化」が 1 つも走らない</h3>
+        <p>lead の謎はここで解ける。bfcache から復元されたページにとって、それは新しい読み込みではなく「一時停止からの再開」だ。スクリプトは既に実行済みで、React のコンポーネントもマウント済みのままヒープに残っている。だから <code>load</code> は発火せず、マウント時に一度だけ走る <code>useEffect</code> も再実行されない。画面に出ているのは、カートから商品を消す前に離れたときの DOM と state である。</p>
+        <p>正確には、商品を消す操作をしたのが別タブや別ページだった場合に起きる。凍結されたページは、自分が眠っている間にサーバー側のデータが変わったことを知らない。</p>
+        <p>復元時に必ず発火するのが <code>pageshow</code> だ。このイベントは初回読み込みでも <code>load</code> の後に発火するが、bfcache からの復元のときだけ <code>event.persisted</code> が <code>true</code> になる。離れるときに発火する <code>pagehide</code> にも <code>persisted</code> があるが、こちらは「保存するつもりだ」という意図を示すだけで、実際に保存される保証はない。</p>
+<pre class="code">window.addEventListener('pageshow', (event) =&gt; {
+  if (event.persisted) {
+    // 凍結中に変わったかもしれないデータを取り直す
+    refreshCart();
+    // 取り直しが難しいページなら丸ごと再読み込み:
+    // location.reload();
+  }
+});</pre>
+        <p><code>persisted</code> を見ずに <code>pageshow</code> で毎回取得すると、初回読み込みでも余計な API 呼び出しが走る。<code>refreshCart()</code> だけで済む画面は部分更新、ログイン状態や権限で表示が変わる画面は <code>location.reload()</code>、と使い分けるとよい。</p>
       </section>
 
       <div class="analogy">
         <div class="box-title">🍱 たとえるなら</div>
-        <p>レジが 1 台だけのコンビニだ。普段の客はおにぎり 1 個なので列はすぐ流れる。そこへ「この店の全商品の在庫を 1 つずつ数えて読み上げてほしい」と頼む客が来ると、レジ係はその作業を終えるまで次の客の会計ができない。頼んだ商品が棚に 3 個しかないと分かっていても、数える対象は店の全商品である。SCAN は「棚 1 段ぶん数えたら次の客を通し、続きはまた並び直して頼む」というやり方にあたる。</p>
+        <p>読みかけの本に栞を挟んで閉じ、机に置いておくのが bfcache だ。戻ってきたら栞のページから続きを読むだけで、1 ページ目から読み直しはしない。その間に著者が改訂版を出していても、机の上の本は古い版のままである。<code>pageshow</code> の <code>persisted</code> は「栞から再開した」という合図で、気になる人はそこで最新版の正誤表を確かめにいく。</p>
       </div>
 
       <section class="body-section">
-        <h3>SCAN は仕事を小分けにして列を譲る</h3>
-        <p><code>SCAN</code> はキーを少しずつ返すコマンドだ。<strong>カーソル</strong>（「どこまで調べたか」を表す数値）を受け取り、少量のキーと次のカーソルを返す。クライアントは返ってきたカーソルで再び呼び出し、カーソルが 0 に戻ったら一周が完了する。1 回の呼び出しは O(1) で、呼び出しの合間に他のクライアントのコマンドが実行される。</p>
-<pre class="code">SCAN 0 MATCH cache:user:* COUNT 1000
-# 1) "17"        ← 次のカーソル
-# 2) 1) "cache:user:42" ...
-SCAN 17 MATCH cache:user:* COUNT 1000
-# ... カーソルが "0" になるまで繰り返す</pre>
-        <p><code>COUNT</code> は 1 回あたりにする仕事量のヒントで、デフォルトは 10 である。大きくすると往復回数は減るが 1 回の停止は長くなり、小さくすると逆になる。<code>MATCH</code> は要素を取り出した後、返す直前に適用されるフィルタなので、該当が少ないパターンでは空の結果が何度も返る。空が返っても、カーソルが 0 でない限り走査は終わっていない。</p>
-        <p>小分けにした代償として、SCAN の保証は弱い。一周を最後まで回した場合に限り、開始から終了まで存在し続けたキーはどこかで返ると保証されるが、同じキーが複数回返ることがあり、走査中に追加・削除されたキーは返るかどうか分からない。返ったキーで行う処理は、2 回実行しても壊れないもの（削除など）にしておく。</p>
+        <h3>ログアウト後の「戻る」と Cache-Control: no-store</h3>
+        <p>古い画面で特に困るのは、ログアウトした後に「戻る」で会員ページが見えてしまうケースだ。従来ブラウザは、<code>Cache-Control: no-store</code>（レスポンスをどこにも保存するなという指示）付きのページを bfcache に入れなかった。そのため機密ページに <code>no-store</code> を付けることが、戻る対策を兼ねていた。</p>
+        <p>Chrome はこの扱いを変えた。Chrome 116 から実験を始め、2025 年 3〜4 月にかけて全ユーザーへの展開を予定していると公式ブログは書いている。ただし条件がある。Cookie などの認証情報が変わるとそのページは bfcache から追い出されるので、ログアウトで Cookie が消えれば会員ページは復元されない。また <code>no-store</code> のページの保持時間は 3 分で、ほかのページの 10 分より短い。この変更は Chrome だけのもので、他のブラウザは引き続き <code>no-store</code> のページを bfcache に入れない場合がある。</p>
+        <p>逆向きの注意もある。機密でもないのに「念のため」<code>no-store</code> を付けると、そのページはブラウザによっては bfcache の対象外になり、戻るたびに全部読み込み直す。web.dev は、頻繁に更新されるだけの非機密ページには <code>no-store</code> ではなく <code>no-cache</code> や <code>max-age=0</code> を使うよう勧めている。</p>
+<pre class="code"># 機密ページ（他ブラウザでも bfcache から外したい）
+Cache-Control: no-store
+# 更新が多いだけのページ（bfcache は残す）
+Cache-Control: no-cache</pre>
       </section>
 
       <section class="body-section">
-        <h3>削除も詰まる: DEL と UNLINK、そして SLOWLOG</h3>
-        <p>列挙の次は削除だ。数百万要素を持つ 1 つのハッシュや集合を <code>DEL</code> すると、メモリの解放がメインスレッドで行われ、その間やはり全員が待つ。<code>UNLINK</code>（Redis 4.0 以降）はキーをキー空間から外す処理だけを O(1) で済ませ、実際のメモリ解放を別スレッドで行う。</p>
-        <pre class="code"># redis.conf の記載値は no。yes にすると DEL が UNLINK と同じ動きになる
-lazyfree-lazy-user-del yes</pre>
-        <p>何が詰まらせたかを後から調べる道具が <strong>SLOWLOG</strong> だ。実行時間が閾値を超えたコマンドを記録するが、ここで測る時間はクライアントとの通信を含まない、スレッドを占有していた実行時間そのものである。redis.conf では閾値 <code>slowlog-log-slower-than</code> が 10000 マイクロ秒（10 ミリ秒）、保持件数 <code>slowlog-max-len</code> が 128 件になっている。閾値を下げるとより短い停止まで拾えるが、記録が増えて古いエントリが早く押し出される。0 にすると全コマンドを記録し、負の値で無効になる。</p>
-        <pre class="code">CONFIG SET slowlog-log-slower-than 5000   # 5ms 超を記録
-SLOWLOG GET 10    # 直近 10 件: ID・時刻・実行時間(μs)・引数・接続元</pre>
-        <p>Redis には <code>io-threads</code> という設定もある（redis.conf の説明ではデフォルトで無効）。これはソケットへの書き込み（設定により読み込みとプロトコル解析も）を別スレッドに分担させるもので、コマンドの実行そのものを並列化するわけではない。KEYS の停止はこの設定では解消しない。</p>
+        <h3>bfcache を妨げる書き方と、その確かめ方</h3>
+        <p>bfcache はいつでも効くわけではない。代表的な妨げは <code>unload</code> イベントのリスナーだ。<code>unload</code> は「ページが完全に破棄される」前提のイベントなので、凍結して再開するページとは相性が悪い。Firefox は <code>unload</code> リスナーのあるページを対象外にし、Chrome は <code>unload</code> 自体を非推奨にしている。離脱時の処理は <code>pagehide</code> に書き換える。サードパーティのスクリプトが勝手に <code>unload</code> を登録するのを防ぎたければ、Chromium 系のブラウザに限り次のヘッダーで禁止できる。</p>
+<pre class="code">Permissions-Policy: unload=()</pre>
+        <p>ほかに、開いたままの IndexedDB 接続、離脱時に進行中の <code>fetch()</code> や XHR、<code>window.opener</code> が残っているページ（<code>target="_blank"</code> で開かれ、開いた側を参照できるページ）も対象外になりうる。WebSocket はブラウザによって扱いが異なる。接続は <code>pagehide</code> で閉じて <code>pageshow</code> で開き直すのが定石だ。<code>beforeunload</code> は未保存の変更があるときだけ登録し、保存したら外す。</p>
+        <p>どれが原因かは推測せずに確かめられる。Chrome DevTools の Application パネルにある Back/forward cache で Run Test を押すと、復元できたか、できなければ理由が表示される。本番のユーザー環境で起きた理由は、Chrome 123 で出荷された <code>notRestoredReasons</code> API で集められる。<code>performance.getEntriesByType('navigation')[0].notRestoredReasons</code> の <code>reasons</code> に <code>unload-listener</code> のような理由が入る。</p>
       </section>
 
       <div class="practical">
         <div class="box-title">💼 実務でどう出会うか</div>
-        <p>典型は「パターンでキャッシュを一括削除する」運用スクリプトや管理画面のコードに <code>KEYS</code> が紛れ込むケースだ。Rails の <code>RedisCacheStore#delete_matched</code> は、ソースのコメントに「Redis サーバーをブロックしないよう SCAN でバッチ取得する」とある通り、<code>SCAN</code> で集めて <code>UNLINK</code> で消す実装になっている。自前で書くときもこの形を真似る。アプリ用のユーザーには ACL で <code>KEYS</code> を禁じておくと、コード経由の事故を防げる（<code>ACL SETUSER app on &gt;パスワード ~* +@all -keys</code>）。なお Sidekiq や Action Cable が同じ Redis を使っていれば、キャッシュの操作で詰まった瞬間にそれらも一緒に止まる。原因を探すときは、遅延が出た時刻の <code>SLOWLOG GET</code> を最初に見る。</p>
+        <p>「戻ると削除したはずのデータが表示される」「戻るとローディングのスピナーが回りっぱなし」という不具合報告で出会うことが多い。後者は、離れる直前に表示したスピナーの状態ごと凍結されたのが原因だ。どちらも開発中のリロード中心の確認では再現しにくく、リンク → 戻るの操作でしか起きない。分析ツールでは、bfcache 復元時に <code>load</code> が走らないため、ページビューが計測されない漏れとしても現れる。逆に、Lighthouse の bfcache 監査で失敗が出ているなら、戻る操作のたびに全部読み込み直しているので、速度改善の余地がある。web.dev によれば、Chrome の利用データでは「戻る」「進む」がデスクトップでナビゲーションの 10 回に 1 回、モバイルで 5 回に 1 回を占める。</p>
       </div>
 
       <div class="hands-on">
         <div class="box-title">⌨️ 手を動かす（5 分）</div>
-        <p>100 万キーを入れた Redis で、レイテンシを計測しながら <code>KEYS</code> と <code>SCAN</code> を叩き比べる。まず Redis を起動してキーを投入する（Lua スクリプトは実行中に他の処理を全て止めるので、これ自体も数秒ブロックする）。</p>
-        <pre class="code">docker run -d --name redis-keys redis:7
-docker exec redis-keys redis-cli EVAL "for i=1,1000000 do redis.call('SET','user:'..i,i) end" 0
-docker exec redis-keys redis-cli DBSIZE
-
-# ターミナル A: 往復レイテンシを計測し続ける（Ctrl-C で止める）
-docker exec -it redis-keys redis-cli --latency
-
-# ターミナル B: 該当 11 件だけのパターンで KEYS、次に SCAN
-docker exec redis-keys redis-cli KEYS 'user:99999*'
-docker exec redis-keys redis-cli --scan --pattern 'user:99999*'
-docker exec redis-keys redis-cli SLOWLOG GET 3
-
-docker rm -f redis-keys</pre>
-        <p>KEYS を叩いた瞬間、ターミナル A の <code>max</code> が跳ね上がるはずだ。返るのは 11 件なのに、全 100 万キーを調べた時間だけ A の PING が待たされている。<code>--scan</code> は内部で SCAN を繰り返すので、合計の仕事量は同じでも A の max はほとんど動かない。<code>SLOWLOG GET</code> には、投入に使った <code>EVAL</code> と <code>KEYS</code> がマイクロ秒単位の実行時間つきで記録されている。</p>
+        <p>ページの読み込み時刻と <code>pageshow</code> の <code>persisted</code> を表示する 2 枚のページを作り、「戻る」で時刻が変わらないこと、<code>unload</code> リスナーを足すと bfcache が効かなくなることを確かめる。</p>
+        <pre class="code">mkdir -p /tmp/bfc &amp;&amp; cd /tmp/bfc
+cat &gt; a.html &lt;&lt;'HTML'
+&lt;h1 id="t"&gt;&lt;/h1&gt;&lt;p id="p"&gt;&lt;/p&gt;
+&lt;a href="b.html"&gt;b へ&lt;/a&gt; |
+&lt;a href="a.html?unload"&gt;unload 付きで開く&lt;/a&gt;
+&lt;script&gt;
+t.textContent = 'script 実行: ' + new Date().toLocaleTimeString();
+addEventListener('pageshow', e =&gt;
+  p.textContent += ' pageshow persisted=' + e.persisted);
+if (location.search === '?unload')
+  addEventListener('unload', () =&gt; {});
+&lt;/script&gt;
+HTML
+echo '&lt;a href="javascript:history.back()"&gt;戻る&lt;/a&gt;' &gt; b.html
+python3 -m http.server 8000</pre>
+        <p>Chrome で <code>http://localhost:8000/a.html</code> を開き、「b へ」→ ブラウザの戻るボタン、を繰り返す。bfcache が効いていれば「script 実行」の時刻は最初のまま変わらず、<code>persisted=true</code> が追記されていく。次に「unload 付きで開く」から同じ操作をすると、戻るたびに時刻が更新され <code>persisted=false</code> になる（ページを開き直したので表示がリセットされる）。DevTools の Application → Back/forward cache で Run Test を押すと、unload 付きのページでは理由が表示される。</p>
       </div>
 
       <div class="misconceptions">
         <div class="box-title">🙅 よくある誤解</div>
         <ul>
-          <li><span class="wrong">パターンを細かく絞れば KEYS は軽くなる</span> — KEYS の仕事量は DB の全キー数に比例する。返る件数が 0 件でも全キーを照合する</li>
-          <li><span class="wrong">読み取り専用のコマンドなら他の処理には影響しない</span> — Redis はコマンドを 1 本のスレッドで順に実行するので、読み取りでも時間のかかるコマンドは実行中ずっと他の全コマンドを待たせる</li>
-          <li><span class="wrong"><code>io-threads</code> を増やせば遅いコマンドの影響も分散される</span> — I/O スレッドが分担するのはソケットの読み書きで、コマンドの実行はメインスレッドのまま。遅いコマンドを避けるしかない</li>
+          <li><span class="wrong">「戻る」はページを読み込み直すので、初期化処理は毎回走る</span> — bfcache から復元された場合、スクリプトも <code>load</code> も <code>useEffect</code> も再実行されない。毎回走るのは <code>pageshow</code> である</li>
+          <li><span class="wrong">bfcache は HTTP キャッシュの一種なので、<code>max-age=0</code> や <code>no-cache</code> で無効にできる</span> — 両者は別の仕組みで、<code>no-cache</code> や <code>max-age=0</code> のページも bfcache には入る。対象外にする効果があるのはブラウザによっては <code>no-store</code> だが、Chrome は条件付きで <code>no-store</code> のページも保存する</li>
+          <li><span class="wrong">離脱時の後始末は <code>unload</code> に書けばよい</span> — <code>unload</code> リスナーは bfcache を妨げ、Chrome では非推奨になっている。<code>pagehide</code> に書く</li>
         </ul>
       </div>
 
       <div class="glossary">
         <div class="box-title">📖 用語ミニ辞典</div>
         <dl>
-          <dt>多重化</dt><dd>1 本のスレッドで多数の接続を監視し、データが届いた接続から順に処理する方式。Redis や Node.js が採用している</dd>
-          <dt>KEYS</dt><dd>パターンに合うキーを全て返すコマンド。DB の全キーを調べる O(N) で、公式にデバッグ用途とされている</dd>
-          <dt>SCAN</dt><dd>カーソルを使ってキーを少しずつ返すコマンド。1 回は O(1) で、重複して返ることがある</dd>
-          <dt>カーソル</dt><dd>SCAN が「どこまで調べたか」を表す数値。0 から始め、0 が返ったら一周完了</dd>
-          <dt>UNLINK</dt><dd>キーを即座にキー空間から外し、メモリ解放を別スレッドで行う削除コマンド</dd>
-          <dt>SLOWLOG</dt><dd>実行時間が閾値を超えたコマンドを記録する仕組み。通信時間を含まない実行時間を測る</dd>
+          <dt>bfcache</dt><dd>back/forward cache。離れたページを DOM と JS ヒープごとメモリに凍結し、戻る・進むで復元するブラウザの仕組み</dd>
+          <dt>JS ヒープ</dt><dd>JavaScript の変数やオブジェクトが置かれるメモリ領域。bfcache はこれも丸ごと保存する</dd>
+          <dt>pageshow</dt><dd>ページが表示対象になるたびに発火するイベント。bfcache からの復元時は <code>event.persisted</code> が true</dd>
+          <dt>pagehide</dt><dd>ページから離れるときに発火するイベント。<code>unload</code> の代わりに離脱時処理を書く場所</dd>
+          <dt>notRestoredReasons</dt><dd>bfcache から復元されなかった理由を返す Navigation Timing の API。Chrome 123 で出荷</dd>
         </dl>
       </div>
 
       <div class="further-reading">
         <div class="box-title">🔗 もっと深く</div>
         <ul>
-          <li><a href="https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/latency/">Redis: Diagnosing latency issues</a> — シングルスレッド設計で遅いコマンドが全員を待たせる理由と、KEYS が典型原因である旨の公式解説</li>
-          <li><a href="https://redis.io/docs/latest/commands/scan/">Redis: SCAN</a> — カーソルの仕組み、COUNT・MATCH の挙動、重複や取りこぼしに関する保証の正確な定義</li>
-          <li><a href="https://redis.io/docs/latest/commands/keys/">Redis: KEYS</a> — 計算量と「アプリのコードで使うな」という警告、Cluster でのスロット限定の最適化</li>
-          <li><a href="https://redis.io/docs/latest/commands/slowlog-get/">Redis: SLOWLOG GET</a> — 記録される実行時間の定義と各エントリの中身</li>
+          <li><a href="https://web.dev/articles/bfcache">Back/forward cache (web.dev)</a> — 保存される範囲、妨げになる API、pageshow での対処、DevTools でのテストまでを一通り押さえた解説</li>
+          <li><a href="https://developer.chrome.com/docs/web-platform/bfcache-ccns">Allowing pages that use Cache-Control: no-store to enter bfcache (Chrome for Developers)</a> — Chrome が no-store のページを条件付きで bfcache に入れる変更の条件と保持時間</li>
+          <li><a href="https://developer.chrome.com/docs/web-platform/bfcache-notrestoredreasons">Back/forward cache notRestoredReasons API (Chrome for Developers)</a> — 本番で bfcache が効かなかった理由を収集する方法と各フィールドの意味</li>
+          <li><a href="https://developer.mozilla.org/en-US/docs/Web/API/Window/pageshow_event">Window: pageshow event (MDN)</a> — pageshow がどの場面で発火するかの一覧と persisted の使い方</li>
         </ul>
       </div>
     </article>
@@ -156,6 +167,11 @@ docker rm -f redis-keys</pre>
     <!-- recent:start -->
     <section class="section recent-articles">
       <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-11-30.html">KEYS * を 1 回叩いただけなのに、なぜ Redis の全クライアントがタイムアウトするのか？</a></h3>
+        <div class="summary">Redis はコマンドを 1 本のメインスレッドで順に実行するため、パターンに関係なく全キーを調べる KEYS は実行中ほかの全クライアントを待たせる。SCAN のカーソルと保証、DEL と UNLINK の違い、SLOWLOG での原因調査、io-threads では解消しない理由まで。</div>
+        <div class="meta"><span class="tag tag-db">DB</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-11-30</span></div>
+      </div>
       <div class="card">
         <h3><a href="archive/2026-11-29.html">除外リストに NULL が 1 つ混じっただけなのに、なぜ NOT IN の結果は 0 件になるのか？</a></h3>
         <div class="summary">SQL は true・false・unknown の三値論理で動き WHERE は true の行だけを返すため、NULL を 1 つ含む NOT IN は 0 件になる。NOT EXISTS・IS DISTINCT FROM での回避と、CHECK・UNIQUE が NULL を通す逆向きの規則まで。</div>
@@ -170,11 +186,6 @@ docker rm -f redis-keys</pre>
         <h3><a href="archive/2026-11-27.html">.gitignore に書いたのに、なぜそのファイルは git status に出続けるのか？</a></h3>
         <div class="summary">.gitignore は index に載っていない未追跡ファイルにしか効かず、一度 add したファイルは追跡され続ける。git status が見ている 3 つの比較、git rm --cached での外し方と pull 時の副作用、check-ignore での切り分け、履歴に残る秘密は失効が先である理由。</div>
         <div class="meta"><span class="tag tag-dev">Dev</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-11-27</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-11-26.html">初めての接続では「yes」で通すのに、なぜ SSH は鍵が変わった途端に接続を拒否するのか？</a></h3>
-        <div class="summary">SSH サーバーはホスト鍵で接続ごとに署名し、クライアントは known_hosts の記録と照合する。初回の yes は TOFU による信頼の登録で、鍵の不一致は中間者攻撃と区別できないため拒否される仕組みと、StrictHostKeyChecking の各値・正しい鍵の更新手順。</div>
-        <div class="meta"><span class="tag tag-security">Security</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-11-26</span></div>
       </div>
       <div class="recent-more"><a href="archive/">アーカイブですべて見る →</a></div>
     </section>

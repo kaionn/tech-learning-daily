@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-11-30T11:50:18+09:00</updated>
+  <updated>2026-12-01T19:02:22+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>「戻る」を押しただけなのに、なぜ JS は 1 行も動かずに古い画面が出てくるのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-01.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-01.html</id>
+    <updated>2026-12-01T19:02:22+09:00</updated>
+    <summary>ブラウザは離れたページを JS ヒープごと凍結する bfcache から「戻る」で復元することがあり、load も useEffect も再実行されない。pageshow の persisted で検知して最新化し、unload リスナーは避ける。</summary>
+  </entry>
   <entry>
     <title>KEYS * を 1 回叩いただけなのに、なぜ Redis の全クライアントがタイムアウトするのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-11-30.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-11-18.html</id>
     <updated>2026-11-18T12:01:37+09:00</updated>
     <summary>Node は .js を CJS と ESM のどちらで読むかを拡張子と package.json の type で決める。require(esm) は 22.12 / 20.19 以降で使えるが top-level await を含むと不可。</summary>
-  </entry>
-  <entry>
-    <title>PgBouncer を挟んだだけなのに、なぜ「prepared statement &quot;a1&quot; does not exist」で落ちるのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-11-17.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-11-17.html</id>
-    <updated>2026-11-17T13:04:10+09:00</updated>
-    <summary>transaction pooling は接続をトランザクションごとに貸し替えるため、接続に住む prepared statement・SET・advisory lock が別の接続へ届いて壊れる。1.21 以降の対応範囲とドライバ設定で合わせる。</summary>
   </entry>
 </feed>
