@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — set -e と書いたのに、なぜシェルスクリプトはエラーの後も走り続けるのか？</title>
+  <meta name="description" content="Bash の set -e は「結果を誰も確かめていない失敗」でしか止まらない。if の条件・&amp;&amp; の左辺・パイプの途中・コマンド置換の中の失敗は素通りする理由と、pipefail などの対策をまとめる。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — set -e と書いたのに、なぜシェルスクリプトはエラーの後も走り続けるのか？">
+  <meta property="og:description" content="Bash の set -e は「結果を誰も確かめていない失敗」でしか止まらない。if の条件・&amp;&amp; の左辺・パイプの途中・コマンド置換の中の失敗は素通りする理由と、pipefail などの対策をまとめる。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-03.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-03 (Thu) — 第 138 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-dev">Dev</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">set -e と書いたのに、なぜシェルスクリプトはエラーの後も走り続けるのか？</h2>
+      <p class="lead">デプロイ用のスクリプトの先頭に、お守りのつもりで <code>set -e</code> を書いた。ところが <code>curl</code> がバックアップの取得に失敗したのに、スクリプトはそのまま進み、空のファイルを本番に上書きした。CI も緑のままだ。「エラーが起きたら止まる」と書いたはずなのに、なぜ止まらなかったのだろうか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>シェルでは終了ステータスが「エラー」と「真偽値」を兼ねるので、<code>set -e</code> は「結果を誰も確かめていない失敗」でしか止まらない。</li>
+          <li><code>if</code> の条件・<code>&amp;&amp;</code> の左辺・パイプの途中・コマンド置換の中・<code>local v=$(...)</code> の失敗は、意図せず素通りする。</li>
+          <li><code>set -o pipefail</code> と <code>shopt -s inherit_errexit</code> で穴を減らせるが、全部は塞げない。肝心な所は <code>|| exit</code> で明示的に止める。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>終了ステータスは「エラー」ではなく「答え」でもある</h3>
+        <p>コマンドは終わるときに 0〜255 の<strong>終了ステータス</strong>（exit status: 結果を表す整数。0 が成功、それ以外が失敗）を返す。シェルはこの値を 2 つの意味で使う。1 つは「処理が壊れた」というエラー通知、もう 1 つは <code>if</code> や <code>&amp;&amp;</code> で分岐するための真偽値だ。</p>
+        <p>たとえば <code>grep</code> は一致する行が無いと 1 を返す。<code>if grep -q admin users.txt; then</code> と書いたとき、この 1 は「admin はいない」という正常な答えであって、障害ではない。ところがシェルから見ると、<code>curl</code> の接続失敗も <code>grep</code> の不一致も同じ「0 以外」でしかない。値そのものから「エラーなのか答えなのか」を見分ける手段は無い。</p>
+        <p>そこで <code>set -e</code>（errexit: 失敗したら即座にシェルを終了させるオプション）は、値ではなく<strong>置かれた場所</strong>で判断する。「呼び出し側がこの結果を条件として使う位置」での失敗は答えとみなして見逃し、それ以外の位置での失敗だけをエラーとして終了する。止まらないのはバグではなく、この設計の帰結だ。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>見逃される 5 つの場所</h3>
+        <p>Bash のマニュアルは、<code>-e</code> が終了しない場所を列挙している。<code>while</code> / <code>until</code> の条件、<code>if</code> / <code>elif</code> の条件、<code>&amp;&amp;</code> / <code>||</code> の連鎖のうち最後以外、パイプラインの最後以外、そして <code>!</code> で反転されたコマンドだ。</p>
+        <pre class="diagram">set -e が止めるか？
+
+ cmd               ─▶ 止まる
+ if cmd; then      ─▶ 見逃す（条件）
+ while cmd; do     ─▶ 見逃す（条件）
+ cmd &amp;&amp; next       ─▶ cmd の失敗は見逃す
+ a | b             ─▶ a の失敗は見逃す
+ ! cmd             ─▶ 見逃す（反転）
+ v=$(cmd)          ─▶ 止まる（※中身は別）
+
+ ┌ 見逃された失敗の「中」 ────────────┐
+ │ 関数・ブロックの中は丸ごと -e 無効 │
+ └────────────────────────────────────┘</pre>
+        <p>一番の落とし穴は図の最後の行だ。<code>if deploy; then</code> のように関数を条件として呼ぶと、その関数の中では <code>-e</code> が丸ごと無効になる。関数の 1 行目で <code>false</code> が失敗しても、次の行へ進み、最後の <code>echo</code> が成功すれば関数全体は成功を返す。関数を単体で呼んだときは止まるのに、<code>if</code> で包んだ途端に止まらなくなるので、テストでは気づきにくい。</p>
+        <p><code>&amp;&amp;</code> には逆向きの罠もある。<code>[ -f lock ] &amp;&amp; rm lock</code> はファイルが無ければ左辺で失敗するが、見逃されるので次の行へ進む。ところが同じ 1 行を関数の最後に置くと、関数の戻り値が 1 になり、その関数を普通に呼んだ行で <code>-e</code> が発動してスクリプトが終わる。同じ書き方が、置く位置によって「止まらない」と「予想外に止まる」の両方を起こす。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>工場のライン全体に非常停止ボタンがあり、どこかの工程が「不良」を出したら全ラインを止める。ただし「検査工程」の不良は止めない。検査は不良を見つけるのが仕事で、「不良でした」は次の振り分けに使う答えだからだ。<code>if</code> や <code>&amp;&amp;</code> は、普通の工程を検査工程に変える看板にあたる。看板の下に置いた工程は、中で本物の事故が起きても「検査結果」として流れていく。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>そもそも失敗が見えない：パイプとコマンド置換</h3>
+        <p>冒頭の事故は <code>curl -fsS "$URL" | gzip &gt; backup.gz</code> だった。パイプライン全体の終了ステータスは<strong>最後のコマンド</strong>（ここでは <code>gzip</code>）の値になる。<code>curl</code> が失敗しても <code>gzip</code> は空の入力を正常に圧縮して 0 を返すので、<code>-e</code> には失敗が届かない。<code>set -o pipefail</code> を有効にすると、パイプラインの値は「0 以外で終わった一番右のコマンドの値」になり、<code>curl</code> の失敗が全体の失敗になる。このオプションはデフォルトでは無効だ。</p>
+        <p><strong>コマンド置換</strong>（<code>$(...)</code>: 中のコマンドを別のシェルで実行し、その出力を文字列として埋め込む仕組み）にも穴がある。Bash は POSIX モードでない限り、コマンド置換用のサブシェルで <code>-e</code> を解除する。そのため <code>v=$(false; echo ok)</code> は途中で失敗しても最後まで走り、<code>v</code> には <code>ok</code> が入る。<code>shopt -s inherit_errexit</code> を有効にすると、サブシェルが親の <code>-e</code> を引き継ぐ。このオプションは Bash 4.4 で追加されたので、古い Bash では使えない。</p>
+        <p>もう 1 つ、<code>local v=$(cmd)</code> は <code>cmd</code> が失敗しても止まらない。この行の終了ステータスは置換の結果ではなく、<code>local</code> という組み込みコマンド自身の成否（変数の宣言に成功したので 0）になるからだ。<code>local v; v=$(cmd)</code> と 2 行に分ければ、代入の行が置換の失敗を返し、<code>-e</code> が効く。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>それでも書くなら：オプションの組み合わせと明示チェック</h3>
+        <p>ここまで読むと <code>set -e</code> は役に立たないように思える。しかし実際は、穴を知ったうえで使えば「うっかり見落とした失敗」の大半を止められる。よく使われる先頭の組み合わせは次のとおりだ。</p>
+        <pre class="code">#!/usr/bin/env bash
+set -euo pipefail
+shopt -s inherit_errexit
+trap 'echo "失敗: ${BASH_SOURCE}:${LINENO}" &gt;&amp;2' ERR</pre>
+        <p><code>-u</code> は未定義の変数を展開しようとした時点でエラーにする。<code>$DEPLOY_DIR</code> の綴り間違いが空文字に化けて <code>rm -rf "$DEPLOY_DIR/"</code> がルート直下を指す、といった事故を防ぐ。<code>trap ... ERR</code> は <code>-e</code> と同じ条件で発火するので、どの行で止まったかを表示できる。ただし ERR トラップは関数やコマンド置換には引き継がれず、引き継ぐには <code>set -E</code> が要る。</p>
+        <p><code>pipefail</code> には副作用もある。<code>yes | head -n1</code> のように、後ろのコマンドが早く読み終える書き方では、前のコマンドが書き込み先を失って SIGPIPE で終わり、パイプライン全体が失敗扱いになる（手元の Bash では終了ステータス 141）。そして関数を条件に使う場合の穴は、どのオプションでも塞げない。本番データを書き換える直前の重要なコマンドは、<code>cmd || { echo "cmd 失敗" &gt;&amp;2; exit 1; }</code> と明示的に止めると、位置に左右されずに止まる。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>CI の <code>run:</code> ステップ、Dockerfile の <code>RUN</code>、cron のバッチ、デプロイスクリプトでよく出会う。典型は「<code>curl ... | tar xz</code> のダウンロード失敗に気づかず空のディレクトリでビルドが進む」「<code>if ./migrate.sh; then</code> と包んだら途中のマイグレーション失敗が成功扱いになる」の 2 つだ。ログに失敗メッセージが出ているのにジョブが緑なら、まずパイプか条件の位置を疑う。レビューでは <code>local x=$(...)</code> と、条件として呼ばれている関数を重点的に見るとよい。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p><code>set -e</code> を書いたスクリプトで、どの失敗が素通りするかを 1 つずつ確かめる。</p>
+        <pre class="code">cat &gt; /tmp/errexit.sh &lt;&lt;'EOF'
+set -e
+false | cat;            echo "1: パイプの途中の失敗"
+f() { false; echo "2: 関数内で続行"; }
+if f; then              echo "3: f は成功扱い"; fi
+g() { local v=$(false); echo "4: local で続行"; }
+g
+h=$(false; echo "5: 置換の中で続行"); echo "$h"
+false;                  echo "6: ここには来ない"
+EOF
+bash /tmp/errexit.sh; echo "exit=$?"
+bash -c 'set -eo pipefail; false | cat; echo 来ない'; echo "exit=$?"</pre>
+        <p>1 つ目の実行では 1〜5 が全部表示され、最後の素の <code>false</code> でようやく <code>exit=1</code> で止まるはずだ。2 つ目は <code>pipefail</code> のおかげで <code>echo</code> に届かず終了する。<code>bash --version</code> で 4.4 以上なら、1 行目を <code>set -e; shopt -s inherit_errexit</code> に変えて、5 が消えることも確かめられる。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong"><code>set -e</code> は「どこかでエラーが出たら必ず止まる」設定だ</span> — 止まるのは、結果が条件として使われていない位置で失敗したときだけだ。<code>if</code>・<code>&amp;&amp;</code>・パイプの途中・コマンド置換の中の失敗は止まらない。</li>
+          <li><span class="wrong"><code>set -euo pipefail</code> を書けば穴は全部塞がる</span> — コマンド置換には <code>inherit_errexit</code> が別途必要で、条件として呼ばれた関数の中で <code>-e</code> が無効になる挙動はどのオプションでも変えられない。</li>
+          <li><span class="wrong">関数の中に <code>set -e</code> を書き直せば、<code>if f</code> でも効く</span> — 条件の文脈で <code>-e</code> を設定しても、その関数呼び出しを含むコマンドが終わるまで効果は出ないとマニュアルに明記されている。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>終了ステータス</dt><dd>コマンドが終了時に返す整数。0 が成功、それ以外が失敗で、<code>$?</code> で読める。</dd>
+          <dt>errexit（set -e）</dt><dd>条件として使われていない位置でコマンドが失敗したら、シェルを即座に終了させるオプション。</dd>
+          <dt>pipefail</dt><dd>パイプラインの値を「0 以外で終わった一番右のコマンドの値」にするオプション。デフォルトでは無効。</dd>
+          <dt>コマンド置換</dt><dd><code>$(...)</code> の中身をサブシェルで実行し、その出力を文字列として埋め込む仕組み。</dd>
+          <dt>inherit_errexit</dt><dd>コマンド置換のサブシェルに親の <code>-e</code> を引き継がせる <code>shopt</code> オプション。Bash 4.4 で追加された。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://www.gnu.org/software/bash/manual/html_node/The-Set-Builtin.html">GNU Bash Manual: The Set Builtin</a> — <code>-e</code> が終了しない場所の一次ソース。関数やブロックの中で無効になる規則もここにある。</li>
+          <li><a href="https://www.gnu.org/software/bash/manual/html_node/The-Shopt-Builtin.html">GNU Bash Manual: The Shopt Builtin</a> — <code>inherit_errexit</code> の定義。POSIX モードでは自動で有効になる点も書かれている。</li>
+          <li><a href="https://mywiki.wooledge.org/BashFAQ/105">BashFAQ/105: Why doesn't set -e do what I expected?</a> — <code>local</code> や <code>((i++))</code> など、<code>-e</code> が直感に反する例を集めたページ。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>

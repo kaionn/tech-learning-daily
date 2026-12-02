@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-01T19:02:22+09:00</updated>
+  <updated>2026-12-03T01:56:23+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>set -e と書いたのに、なぜシェルスクリプトはエラーの後も走り続けるのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-03.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-03.html</id>
+    <updated>2026-12-03T01:56:23+09:00</updated>
+    <summary>Bash の set -e は結果を条件として使っていない位置の失敗でしか止まらず、if・&amp;&amp;・パイプの途中・コマンド置換・local v=$(...) の失敗は素通りする。pipefail と inherit_errexit で穴を減らし、重要な所は || exit で止める。</summary>
+  </entry>
   <entry>
     <title>「戻る」を押しただけなのに、なぜ JS は 1 行も動かずに古い画面が出てくるのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-01.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-11-19.html</id>
     <updated>2026-11-19T11:42:48+09:00</updated>
     <summary>CPU limit は 100ms 周期の CPU 時間枠で、Go 1.24 までは GOMAXPROCS がノードのコア数になり枠を早々に使い切って止められる。1.25 は limit を読んで既定値を合わせる。</summary>
-  </entry>
-  <entry>
-    <title>import と書いただけなのに、なぜ Node は「Cannot use import statement outside a module」で落ちるのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-11-18.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-11-18.html</id>
-    <updated>2026-11-18T12:01:37+09:00</updated>
-    <summary>Node は .js を CJS と ESM のどちらで読むかを拡張子と package.json の type で決める。require(esm) は 22.12 / 20.19 以降で使えるが top-level await を含むと不可。</summary>
   </entry>
 </feed>

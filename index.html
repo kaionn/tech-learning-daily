@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tech Learning Daily — 「戻る」を押しただけなのに、なぜ JS は 1 行も動かずに古い画面が出てくるのか？</title>
-  <meta name="description" content="ブラウザの「戻る」は、ページを JS ヒープごと凍結保存した bfcache から復元されることがあり、load も useEffect も再実行されない。pageshow の persisted で検知して最新化する。">
+  <title>Tech Learning Daily — set -e と書いたのに、なぜシェルスクリプトはエラーの後も走り続けるのか？</title>
+  <meta name="description" content="Bash の set -e は「結果を誰も確かめていない失敗」でしか止まらない。if の条件・&amp;&amp; の左辺・パイプの途中・コマンド置換の中の失敗は素通りする理由と、pipefail などの対策をまとめる。">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Tech Learning Daily">
-  <meta property="og:title" content="Tech Learning Daily — 「戻る」を押しただけなのに、なぜ JS は 1 行も動かずに古い画面が出てくるのか？">
-  <meta property="og:description" content="ブラウザの「戻る」は、ページを JS ヒープごと凍結保存した bfcache から復元されることがあり、load も useEffect も再実行されない。pageshow の persisted で検知して最新化する。">
+  <meta property="og:title" content="Tech Learning Daily — set -e と書いたのに、なぜシェルスクリプトはエラーの後も走り続けるのか？">
+  <meta property="og:description" content="Bash の set -e は「結果を誰も確かめていない失敗」でしか止まらない。if の条件・&amp;&amp; の左辺・パイプの途中・コマンド置換の中の失敗は素通りする理由と、pipefail などの対策をまとめる。">
   <meta property="og:url" content="https://tech-learn.kaion-lab.com/">
   <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -22,144 +22,127 @@
   <div class="container">
     <header>
       <h1>Tech Learning Daily</h1>
-      <div class="date">2026-12-01 (Tue) — 第 137 号</div>
+      <div class="date">2026-12-03 (Thu) — 第 138 号</div>
       <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
     </header>
 
     <article class="article">
       <div class="meta-bar">
-        <span class="tag tag-frontend">Frontend</span>
+        <span class="tag tag-dev">Dev</span>
         <span class="difficulty">🌿 基礎</span>
         <span class="read-time">⏱ 約 7 分</span>
       </div>
-      <h2 class="article-title">「戻る」を押しただけなのに、なぜ JS は 1 行も動かずに古い画面が出てくるのか？</h2>
-      <p class="lead">カート画面で商品を消し、商品詳細ページへ移ってからブラウザの「戻る」を押した。すると消したはずの商品がカートに並んでいる。<code>useEffect</code> の中で API を呼んで最新のカートを取り直しているはずなのに、デバッグ用の <code>console.log</code> すら出ない。戻っただけのページで、なぜコードが 1 行も実行されないのだろうか。</p>
+      <h2 class="article-title">set -e と書いたのに、なぜシェルスクリプトはエラーの後も走り続けるのか？</h2>
+      <p class="lead">デプロイ用のスクリプトの先頭に、お守りのつもりで <code>set -e</code> を書いた。ところが <code>curl</code> がバックアップの取得に失敗したのに、スクリプトはそのまま進み、空のファイルを本番に上書きした。CI も緑のままだ。「エラーが起きたら止まる」と書いたはずなのに、なぜ止まらなかったのだろうか。</p>
 
       <div class="tldr">
         <div class="box-title">🎯 3 行まとめ</div>
         <ul>
-          <li>ブラウザは離れたページを JS ヒープごとメモリに凍結しておき、「戻る」「進む」でそのまま解凍することがある。これが bfcache（back/forward cache）である</li>
-          <li>解凍されたページではスクリプトの再実行も <code>load</code> も <code>useEffect</code> も起きず、離れた瞬間の画面とデータがそのまま出てくる</li>
-          <li>復元は <code>pageshow</code> イベントの <code>event.persisted</code> で検知して最新化し、<code>unload</code> リスナーなど bfcache を妨げる書き方は避ける</li>
+          <li>シェルでは終了ステータスが「エラー」と「真偽値」を兼ねるので、<code>set -e</code> は「結果を誰も確かめていない失敗」でしか止まらない。</li>
+          <li><code>if</code> の条件・<code>&amp;&amp;</code> の左辺・パイプの途中・コマンド置換の中・<code>local v=$(...)</code> の失敗は、意図せず素通りする。</li>
+          <li><code>set -o pipefail</code> と <code>shopt -s inherit_errexit</code> で穴を減らせるが、全部は塞げない。肝心な所は <code>|| exit</code> で明示的に止める。</li>
         </ul>
       </div>
 
       <section class="body-section">
-        <h3>「戻る」には 2 つの経路がある</h3>
-        <p>「戻る」を押したときの動きは 1 通りではない。1 つ目は、前のページを最初から読み込み直す経路だ。HTML を（HTTP キャッシュかサーバーから）取得し、スクリプトを頭から実行し、<code>DOMContentLoaded</code> と <code>load</code> が発火する。普段イメージする「ページを開く」と同じ流れである。</p>
-        <p>2 つ目が <strong>bfcache</strong>（back/forward cache: 離れたページを丸ごとメモリに保存しておき、履歴移動で復元する仕組み）だ。web.dev の解説によれば、bfcache が保存するのはページ全体のスナップショットで、<strong>JS ヒープ</strong>（変数やオブジェクトが置かれているメモリ領域）も含む。保留中のタイマーや未解決の Promise は一時停止され、復元されると再開する。Chrome はバージョン 96 からこの仕組みを持っている。</p>
-        <p>名前に「キャッシュ」と付くので HTTP キャッシュの仲間に思えるが、別物だ。HTTP キャッシュが保存するのはレスポンス（HTML や画像のバイト列）だけで、使えば上の 1 つ目の経路でスクリプトが再実行される。bfcache は「実行途中のページ」そのものを保存している。</p>
-        <pre class="diagram">  カート ──link──▶ 商品詳細
-    │                 │
-    ▼ pagehide        │ 「戻る」
- ┌──────────────┐     │
- │ bfcache      │◀────┘
- │ DOM+JS ヒープ│
- │ タイマー停止 │
- └──────┬───────┘
-        ▼
-   まだ残っていた？
-   ├─ yes ▶ 解凍して表示
-   │        pageshow
-   │        persisted: true
-   └─ no ─▶ HTML を取り直し
-            script・load・
-            useEffect も再実行</pre>
+        <h3>終了ステータスは「エラー」ではなく「答え」でもある</h3>
+        <p>コマンドは終わるときに 0〜255 の<strong>終了ステータス</strong>（exit status: 結果を表す整数。0 が成功、それ以外が失敗）を返す。シェルはこの値を 2 つの意味で使う。1 つは「処理が壊れた」というエラー通知、もう 1 つは <code>if</code> や <code>&amp;&amp;</code> で分岐するための真偽値だ。</p>
+        <p>たとえば <code>grep</code> は一致する行が無いと 1 を返す。<code>if grep -q admin users.txt; then</code> と書いたとき、この 1 は「admin はいない」という正常な答えであって、障害ではない。ところがシェルから見ると、<code>curl</code> の接続失敗も <code>grep</code> の不一致も同じ「0 以外」でしかない。値そのものから「エラーなのか答えなのか」を見分ける手段は無い。</p>
+        <p>そこで <code>set -e</code>（errexit: 失敗したら即座にシェルを終了させるオプション）は、値ではなく<strong>置かれた場所</strong>で判断する。「呼び出し側がこの結果を条件として使う位置」での失敗は答えとみなして見逃し、それ以外の位置での失敗だけをエラーとして終了する。止まらないのはバグではなく、この設計の帰結だ。</p>
       </section>
 
       <section class="body-section">
-        <h3>解凍されたページでは「初期化」が 1 つも走らない</h3>
-        <p>lead の謎はここで解ける。bfcache から復元されたページにとって、それは新しい読み込みではなく「一時停止からの再開」だ。スクリプトは既に実行済みで、React のコンポーネントもマウント済みのままヒープに残っている。だから <code>load</code> は発火せず、マウント時に一度だけ走る <code>useEffect</code> も再実行されない。画面に出ているのは、カートから商品を消す前に離れたときの DOM と state である。</p>
-        <p>正確には、商品を消す操作をしたのが別タブや別ページだった場合に起きる。凍結されたページは、自分が眠っている間にサーバー側のデータが変わったことを知らない。</p>
-        <p>復元時に必ず発火するのが <code>pageshow</code> だ。このイベントは初回読み込みでも <code>load</code> の後に発火するが、bfcache からの復元のときだけ <code>event.persisted</code> が <code>true</code> になる。離れるときに発火する <code>pagehide</code> にも <code>persisted</code> があるが、こちらは「保存するつもりだ」という意図を示すだけで、実際に保存される保証はない。</p>
-<pre class="code">window.addEventListener('pageshow', (event) =&gt; {
-  if (event.persisted) {
-    // 凍結中に変わったかもしれないデータを取り直す
-    refreshCart();
-    // 取り直しが難しいページなら丸ごと再読み込み:
-    // location.reload();
-  }
-});</pre>
-        <p><code>persisted</code> を見ずに <code>pageshow</code> で毎回取得すると、初回読み込みでも余計な API 呼び出しが走る。<code>refreshCart()</code> だけで済む画面は部分更新、ログイン状態や権限で表示が変わる画面は <code>location.reload()</code>、と使い分けるとよい。</p>
+        <h3>見逃される 5 つの場所</h3>
+        <p>Bash のマニュアルは、<code>-e</code> が終了しない場所を列挙している。<code>while</code> / <code>until</code> の条件、<code>if</code> / <code>elif</code> の条件、<code>&amp;&amp;</code> / <code>||</code> の連鎖のうち最後以外、パイプラインの最後以外、そして <code>!</code> で反転されたコマンドだ。</p>
+        <pre class="diagram">set -e が止めるか？
+
+ cmd               ─▶ 止まる
+ if cmd; then      ─▶ 見逃す（条件）
+ while cmd; do     ─▶ 見逃す（条件）
+ cmd &amp;&amp; next       ─▶ cmd の失敗は見逃す
+ a | b             ─▶ a の失敗は見逃す
+ ! cmd             ─▶ 見逃す（反転）
+ v=$(cmd)          ─▶ 止まる（※中身は別）
+
+ ┌ 見逃された失敗の「中」 ────────────┐
+ │ 関数・ブロックの中は丸ごと -e 無効 │
+ └────────────────────────────────────┘</pre>
+        <p>一番の落とし穴は図の最後の行だ。<code>if deploy; then</code> のように関数を条件として呼ぶと、その関数の中では <code>-e</code> が丸ごと無効になる。関数の 1 行目で <code>false</code> が失敗しても、次の行へ進み、最後の <code>echo</code> が成功すれば関数全体は成功を返す。関数を単体で呼んだときは止まるのに、<code>if</code> で包んだ途端に止まらなくなるので、テストでは気づきにくい。</p>
+        <p><code>&amp;&amp;</code> には逆向きの罠もある。<code>[ -f lock ] &amp;&amp; rm lock</code> はファイルが無ければ左辺で失敗するが、見逃されるので次の行へ進む。ところが同じ 1 行を関数の最後に置くと、関数の戻り値が 1 になり、その関数を普通に呼んだ行で <code>-e</code> が発動してスクリプトが終わる。同じ書き方が、置く位置によって「止まらない」と「予想外に止まる」の両方を起こす。</p>
       </section>
 
       <div class="analogy">
         <div class="box-title">🍱 たとえるなら</div>
-        <p>読みかけの本に栞を挟んで閉じ、机に置いておくのが bfcache だ。戻ってきたら栞のページから続きを読むだけで、1 ページ目から読み直しはしない。その間に著者が改訂版を出していても、机の上の本は古い版のままである。<code>pageshow</code> の <code>persisted</code> は「栞から再開した」という合図で、気になる人はそこで最新版の正誤表を確かめにいく。</p>
+        <p>工場のライン全体に非常停止ボタンがあり、どこかの工程が「不良」を出したら全ラインを止める。ただし「検査工程」の不良は止めない。検査は不良を見つけるのが仕事で、「不良でした」は次の振り分けに使う答えだからだ。<code>if</code> や <code>&amp;&amp;</code> は、普通の工程を検査工程に変える看板にあたる。看板の下に置いた工程は、中で本物の事故が起きても「検査結果」として流れていく。</p>
       </div>
 
       <section class="body-section">
-        <h3>ログアウト後の「戻る」と Cache-Control: no-store</h3>
-        <p>古い画面で特に困るのは、ログアウトした後に「戻る」で会員ページが見えてしまうケースだ。従来ブラウザは、<code>Cache-Control: no-store</code>（レスポンスをどこにも保存するなという指示）付きのページを bfcache に入れなかった。そのため機密ページに <code>no-store</code> を付けることが、戻る対策を兼ねていた。</p>
-        <p>Chrome はこの扱いを変えた。Chrome 116 から実験を始め、2025 年 3〜4 月にかけて全ユーザーへの展開を予定していると公式ブログは書いている。ただし条件がある。Cookie などの認証情報が変わるとそのページは bfcache から追い出されるので、ログアウトで Cookie が消えれば会員ページは復元されない。また <code>no-store</code> のページの保持時間は 3 分で、ほかのページの 10 分より短い。この変更は Chrome だけのもので、他のブラウザは引き続き <code>no-store</code> のページを bfcache に入れない場合がある。</p>
-        <p>逆向きの注意もある。機密でもないのに「念のため」<code>no-store</code> を付けると、そのページはブラウザによっては bfcache の対象外になり、戻るたびに全部読み込み直す。web.dev は、頻繁に更新されるだけの非機密ページには <code>no-store</code> ではなく <code>no-cache</code> や <code>max-age=0</code> を使うよう勧めている。</p>
-<pre class="code"># 機密ページ（他ブラウザでも bfcache から外したい）
-Cache-Control: no-store
-# 更新が多いだけのページ（bfcache は残す）
-Cache-Control: no-cache</pre>
+        <h3>そもそも失敗が見えない：パイプとコマンド置換</h3>
+        <p>冒頭の事故は <code>curl -fsS "$URL" | gzip &gt; backup.gz</code> だった。パイプライン全体の終了ステータスは<strong>最後のコマンド</strong>（ここでは <code>gzip</code>）の値になる。<code>curl</code> が失敗しても <code>gzip</code> は空の入力を正常に圧縮して 0 を返すので、<code>-e</code> には失敗が届かない。<code>set -o pipefail</code> を有効にすると、パイプラインの値は「0 以外で終わった一番右のコマンドの値」になり、<code>curl</code> の失敗が全体の失敗になる。このオプションはデフォルトでは無効だ。</p>
+        <p><strong>コマンド置換</strong>（<code>$(...)</code>: 中のコマンドを別のシェルで実行し、その出力を文字列として埋め込む仕組み）にも穴がある。Bash は POSIX モードでない限り、コマンド置換用のサブシェルで <code>-e</code> を解除する。そのため <code>v=$(false; echo ok)</code> は途中で失敗しても最後まで走り、<code>v</code> には <code>ok</code> が入る。<code>shopt -s inherit_errexit</code> を有効にすると、サブシェルが親の <code>-e</code> を引き継ぐ。このオプションは Bash 4.4 で追加されたので、古い Bash では使えない。</p>
+        <p>もう 1 つ、<code>local v=$(cmd)</code> は <code>cmd</code> が失敗しても止まらない。この行の終了ステータスは置換の結果ではなく、<code>local</code> という組み込みコマンド自身の成否（変数の宣言に成功したので 0）になるからだ。<code>local v; v=$(cmd)</code> と 2 行に分ければ、代入の行が置換の失敗を返し、<code>-e</code> が効く。</p>
       </section>
 
       <section class="body-section">
-        <h3>bfcache を妨げる書き方と、その確かめ方</h3>
-        <p>bfcache はいつでも効くわけではない。代表的な妨げは <code>unload</code> イベントのリスナーだ。<code>unload</code> は「ページが完全に破棄される」前提のイベントなので、凍結して再開するページとは相性が悪い。Firefox は <code>unload</code> リスナーのあるページを対象外にし、Chrome は <code>unload</code> 自体を非推奨にしている。離脱時の処理は <code>pagehide</code> に書き換える。サードパーティのスクリプトが勝手に <code>unload</code> を登録するのを防ぎたければ、Chromium 系のブラウザに限り次のヘッダーで禁止できる。</p>
-<pre class="code">Permissions-Policy: unload=()</pre>
-        <p>ほかに、開いたままの IndexedDB 接続、離脱時に進行中の <code>fetch()</code> や XHR、<code>window.opener</code> が残っているページ（<code>target="_blank"</code> で開かれ、開いた側を参照できるページ）も対象外になりうる。WebSocket はブラウザによって扱いが異なる。接続は <code>pagehide</code> で閉じて <code>pageshow</code> で開き直すのが定石だ。<code>beforeunload</code> は未保存の変更があるときだけ登録し、保存したら外す。</p>
-        <p>どれが原因かは推測せずに確かめられる。Chrome DevTools の Application パネルにある Back/forward cache で Run Test を押すと、復元できたか、できなければ理由が表示される。本番のユーザー環境で起きた理由は、Chrome 123 で出荷された <code>notRestoredReasons</code> API で集められる。<code>performance.getEntriesByType('navigation')[0].notRestoredReasons</code> の <code>reasons</code> に <code>unload-listener</code> のような理由が入る。</p>
+        <h3>それでも書くなら：オプションの組み合わせと明示チェック</h3>
+        <p>ここまで読むと <code>set -e</code> は役に立たないように思える。しかし実際は、穴を知ったうえで使えば「うっかり見落とした失敗」の大半を止められる。よく使われる先頭の組み合わせは次のとおりだ。</p>
+        <pre class="code">#!/usr/bin/env bash
+set -euo pipefail
+shopt -s inherit_errexit
+trap 'echo "失敗: ${BASH_SOURCE}:${LINENO}" &gt;&amp;2' ERR</pre>
+        <p><code>-u</code> は未定義の変数を展開しようとした時点でエラーにする。<code>$DEPLOY_DIR</code> の綴り間違いが空文字に化けて <code>rm -rf "$DEPLOY_DIR/"</code> がルート直下を指す、といった事故を防ぐ。<code>trap ... ERR</code> は <code>-e</code> と同じ条件で発火するので、どの行で止まったかを表示できる。ただし ERR トラップは関数やコマンド置換には引き継がれず、引き継ぐには <code>set -E</code> が要る。</p>
+        <p><code>pipefail</code> には副作用もある。<code>yes | head -n1</code> のように、後ろのコマンドが早く読み終える書き方では、前のコマンドが書き込み先を失って SIGPIPE で終わり、パイプライン全体が失敗扱いになる（手元の Bash では終了ステータス 141）。そして関数を条件に使う場合の穴は、どのオプションでも塞げない。本番データを書き換える直前の重要なコマンドは、<code>cmd || { echo "cmd 失敗" &gt;&amp;2; exit 1; }</code> と明示的に止めると、位置に左右されずに止まる。</p>
       </section>
 
       <div class="practical">
         <div class="box-title">💼 実務でどう出会うか</div>
-        <p>「戻ると削除したはずのデータが表示される」「戻るとローディングのスピナーが回りっぱなし」という不具合報告で出会うことが多い。後者は、離れる直前に表示したスピナーの状態ごと凍結されたのが原因だ。どちらも開発中のリロード中心の確認では再現しにくく、リンク → 戻るの操作でしか起きない。分析ツールでは、bfcache 復元時に <code>load</code> が走らないため、ページビューが計測されない漏れとしても現れる。逆に、Lighthouse の bfcache 監査で失敗が出ているなら、戻る操作のたびに全部読み込み直しているので、速度改善の余地がある。web.dev によれば、Chrome の利用データでは「戻る」「進む」がデスクトップでナビゲーションの 10 回に 1 回、モバイルで 5 回に 1 回を占める。</p>
+        <p>CI の <code>run:</code> ステップ、Dockerfile の <code>RUN</code>、cron のバッチ、デプロイスクリプトでよく出会う。典型は「<code>curl ... | tar xz</code> のダウンロード失敗に気づかず空のディレクトリでビルドが進む」「<code>if ./migrate.sh; then</code> と包んだら途中のマイグレーション失敗が成功扱いになる」の 2 つだ。ログに失敗メッセージが出ているのにジョブが緑なら、まずパイプか条件の位置を疑う。レビューでは <code>local x=$(...)</code> と、条件として呼ばれている関数を重点的に見るとよい。</p>
       </div>
 
       <div class="hands-on">
         <div class="box-title">⌨️ 手を動かす（5 分）</div>
-        <p>ページの読み込み時刻と <code>pageshow</code> の <code>persisted</code> を表示する 2 枚のページを作り、「戻る」で時刻が変わらないこと、<code>unload</code> リスナーを足すと bfcache が効かなくなることを確かめる。</p>
-        <pre class="code">mkdir -p /tmp/bfc &amp;&amp; cd /tmp/bfc
-cat &gt; a.html &lt;&lt;'HTML'
-&lt;h1 id="t"&gt;&lt;/h1&gt;&lt;p id="p"&gt;&lt;/p&gt;
-&lt;a href="b.html"&gt;b へ&lt;/a&gt; |
-&lt;a href="a.html?unload"&gt;unload 付きで開く&lt;/a&gt;
-&lt;script&gt;
-t.textContent = 'script 実行: ' + new Date().toLocaleTimeString();
-addEventListener('pageshow', e =&gt;
-  p.textContent += ' pageshow persisted=' + e.persisted);
-if (location.search === '?unload')
-  addEventListener('unload', () =&gt; {});
-&lt;/script&gt;
-HTML
-echo '&lt;a href="javascript:history.back()"&gt;戻る&lt;/a&gt;' &gt; b.html
-python3 -m http.server 8000</pre>
-        <p>Chrome で <code>http://localhost:8000/a.html</code> を開き、「b へ」→ ブラウザの戻るボタン、を繰り返す。bfcache が効いていれば「script 実行」の時刻は最初のまま変わらず、<code>persisted=true</code> が追記されていく。次に「unload 付きで開く」から同じ操作をすると、戻るたびに時刻が更新され <code>persisted=false</code> になる（ページを開き直したので表示がリセットされる）。DevTools の Application → Back/forward cache で Run Test を押すと、unload 付きのページでは理由が表示される。</p>
+        <p><code>set -e</code> を書いたスクリプトで、どの失敗が素通りするかを 1 つずつ確かめる。</p>
+        <pre class="code">cat &gt; /tmp/errexit.sh &lt;&lt;'EOF'
+set -e
+false | cat;            echo "1: パイプの途中の失敗"
+f() { false; echo "2: 関数内で続行"; }
+if f; then              echo "3: f は成功扱い"; fi
+g() { local v=$(false); echo "4: local で続行"; }
+g
+h=$(false; echo "5: 置換の中で続行"); echo "$h"
+false;                  echo "6: ここには来ない"
+EOF
+bash /tmp/errexit.sh; echo "exit=$?"
+bash -c 'set -eo pipefail; false | cat; echo 来ない'; echo "exit=$?"</pre>
+        <p>1 つ目の実行では 1〜5 が全部表示され、最後の素の <code>false</code> でようやく <code>exit=1</code> で止まるはずだ。2 つ目は <code>pipefail</code> のおかげで <code>echo</code> に届かず終了する。<code>bash --version</code> で 4.4 以上なら、1 行目を <code>set -e; shopt -s inherit_errexit</code> に変えて、5 が消えることも確かめられる。</p>
       </div>
 
       <div class="misconceptions">
         <div class="box-title">🙅 よくある誤解</div>
         <ul>
-          <li><span class="wrong">「戻る」はページを読み込み直すので、初期化処理は毎回走る</span> — bfcache から復元された場合、スクリプトも <code>load</code> も <code>useEffect</code> も再実行されない。毎回走るのは <code>pageshow</code> である</li>
-          <li><span class="wrong">bfcache は HTTP キャッシュの一種なので、<code>max-age=0</code> や <code>no-cache</code> で無効にできる</span> — 両者は別の仕組みで、<code>no-cache</code> や <code>max-age=0</code> のページも bfcache には入る。対象外にする効果があるのはブラウザによっては <code>no-store</code> だが、Chrome は条件付きで <code>no-store</code> のページも保存する</li>
-          <li><span class="wrong">離脱時の後始末は <code>unload</code> に書けばよい</span> — <code>unload</code> リスナーは bfcache を妨げ、Chrome では非推奨になっている。<code>pagehide</code> に書く</li>
+          <li><span class="wrong"><code>set -e</code> は「どこかでエラーが出たら必ず止まる」設定だ</span> — 止まるのは、結果が条件として使われていない位置で失敗したときだけだ。<code>if</code>・<code>&amp;&amp;</code>・パイプの途中・コマンド置換の中の失敗は止まらない。</li>
+          <li><span class="wrong"><code>set -euo pipefail</code> を書けば穴は全部塞がる</span> — コマンド置換には <code>inherit_errexit</code> が別途必要で、条件として呼ばれた関数の中で <code>-e</code> が無効になる挙動はどのオプションでも変えられない。</li>
+          <li><span class="wrong">関数の中に <code>set -e</code> を書き直せば、<code>if f</code> でも効く</span> — 条件の文脈で <code>-e</code> を設定しても、その関数呼び出しを含むコマンドが終わるまで効果は出ないとマニュアルに明記されている。</li>
         </ul>
       </div>
 
       <div class="glossary">
         <div class="box-title">📖 用語ミニ辞典</div>
         <dl>
-          <dt>bfcache</dt><dd>back/forward cache。離れたページを DOM と JS ヒープごとメモリに凍結し、戻る・進むで復元するブラウザの仕組み</dd>
-          <dt>JS ヒープ</dt><dd>JavaScript の変数やオブジェクトが置かれるメモリ領域。bfcache はこれも丸ごと保存する</dd>
-          <dt>pageshow</dt><dd>ページが表示対象になるたびに発火するイベント。bfcache からの復元時は <code>event.persisted</code> が true</dd>
-          <dt>pagehide</dt><dd>ページから離れるときに発火するイベント。<code>unload</code> の代わりに離脱時処理を書く場所</dd>
-          <dt>notRestoredReasons</dt><dd>bfcache から復元されなかった理由を返す Navigation Timing の API。Chrome 123 で出荷</dd>
+          <dt>終了ステータス</dt><dd>コマンドが終了時に返す整数。0 が成功、それ以外が失敗で、<code>$?</code> で読める。</dd>
+          <dt>errexit（set -e）</dt><dd>条件として使われていない位置でコマンドが失敗したら、シェルを即座に終了させるオプション。</dd>
+          <dt>pipefail</dt><dd>パイプラインの値を「0 以外で終わった一番右のコマンドの値」にするオプション。デフォルトでは無効。</dd>
+          <dt>コマンド置換</dt><dd><code>$(...)</code> の中身をサブシェルで実行し、その出力を文字列として埋め込む仕組み。</dd>
+          <dt>inherit_errexit</dt><dd>コマンド置換のサブシェルに親の <code>-e</code> を引き継がせる <code>shopt</code> オプション。Bash 4.4 で追加された。</dd>
         </dl>
       </div>
 
       <div class="further-reading">
         <div class="box-title">🔗 もっと深く</div>
         <ul>
-          <li><a href="https://web.dev/articles/bfcache">Back/forward cache (web.dev)</a> — 保存される範囲、妨げになる API、pageshow での対処、DevTools でのテストまでを一通り押さえた解説</li>
-          <li><a href="https://developer.chrome.com/docs/web-platform/bfcache-ccns">Allowing pages that use Cache-Control: no-store to enter bfcache (Chrome for Developers)</a> — Chrome が no-store のページを条件付きで bfcache に入れる変更の条件と保持時間</li>
-          <li><a href="https://developer.chrome.com/docs/web-platform/bfcache-notrestoredreasons">Back/forward cache notRestoredReasons API (Chrome for Developers)</a> — 本番で bfcache が効かなかった理由を収集する方法と各フィールドの意味</li>
-          <li><a href="https://developer.mozilla.org/en-US/docs/Web/API/Window/pageshow_event">Window: pageshow event (MDN)</a> — pageshow がどの場面で発火するかの一覧と persisted の使い方</li>
+          <li><a href="https://www.gnu.org/software/bash/manual/html_node/The-Set-Builtin.html">GNU Bash Manual: The Set Builtin</a> — <code>-e</code> が終了しない場所の一次ソース。関数やブロックの中で無効になる規則もここにある。</li>
+          <li><a href="https://www.gnu.org/software/bash/manual/html_node/The-Shopt-Builtin.html">GNU Bash Manual: The Shopt Builtin</a> — <code>inherit_errexit</code> の定義。POSIX モードでは自動で有効になる点も書かれている。</li>
+          <li><a href="https://mywiki.wooledge.org/BashFAQ/105">BashFAQ/105: Why doesn't set -e do what I expected?</a> — <code>local</code> や <code>((i++))</code> など、<code>-e</code> が直感に反する例を集めたページ。</li>
         </ul>
       </div>
     </article>
@@ -167,6 +150,11 @@ python3 -m http.server 8000</pre>
     <!-- recent:start -->
     <section class="section recent-articles">
       <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-12-01.html">「戻る」を押しただけなのに、なぜ JS は 1 行も動かずに古い画面が出てくるのか？</a></h3>
+        <div class="summary">ブラウザは離れたページを JS ヒープごと凍結する bfcache から「戻る」で復元することがあり、load も useEffect も再実行されない。pageshow の persisted で検知して最新化し、unload リスナーは避ける。</div>
+        <div class="meta"><span class="tag tag-frontend">Frontend</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-01</span></div>
+      </div>
       <div class="card">
         <h3><a href="archive/2026-11-30.html">KEYS * を 1 回叩いただけなのに、なぜ Redis の全クライアントがタイムアウトするのか？</a></h3>
         <div class="summary">Redis はコマンドを 1 本のメインスレッドで順に実行するため、パターンに関係なく全キーを調べる KEYS は実行中ほかの全クライアントを待たせる。SCAN のカーソルと保証、DEL と UNLINK の違い、SLOWLOG での原因調査、io-threads では解消しない理由まで。</div>
@@ -181,11 +169,6 @@ python3 -m http.server 8000</pre>
         <h3><a href="archive/2026-11-28.html">同じ ORDER BY name なのに、なぜ手元と本番で並び順が変わるのか？</a></h3>
         <div class="summary">文字列の大小を決める collation は DB 作成時の環境変数で固定され、C と en_US.utf8 の違いや OS 更新による規則変更が ORDER BY・インデックス・LIKE の挙動を変える仕組みを解説する。</div>
         <div class="meta"><span class="tag tag-db">DB</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-11-28</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-11-27.html">.gitignore に書いたのに、なぜそのファイルは git status に出続けるのか？</a></h3>
-        <div class="summary">.gitignore は index に載っていない未追跡ファイルにしか効かず、一度 add したファイルは追跡され続ける。git status が見ている 3 つの比較、git rm --cached での外し方と pull 時の副作用、check-ignore での切り分け、履歴に残る秘密は失効が先である理由。</div>
-        <div class="meta"><span class="tag tag-dev">Dev</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-11-27</span></div>
       </div>
       <div class="recent-more"><a href="archive/">アーカイブですべて見る →</a></div>
     </section>
