@@ -44,7 +44,7 @@
         <button class="chip" data-cat="security">Security <span class="chip-count">11</span></button>
         <button class="chip" data-cat="arch">Arch <span class="chip-count">10</span></button>
         <button class="chip" data-cat="infra">Infra <span class="chip-count">10</span></button>
-        <button class="chip" data-cat="ai">AI <span class="chip-count">8</span></button>
+        <button class="chip" data-cat="ai">AI <span class="chip-count">9</span></button>
         <button class="chip" data-cat="dev" data-overflow="1" hidden>Dev <span class="chip-count">7</span></button>
         <button class="chip" data-cat="frontend" data-overflow="1" hidden>Frontend <span class="chip-count">7</span></button>
         <button class="chip" data-cat="obs" data-overflow="1" hidden>Obs <span class="chip-count">5</span></button>
@@ -63,6 +63,13 @@
 
     <section class="section month" data-month="2026-12">
       <div class="section-title">2026 年 12 月 <span class="count"></span></div>
+      <div class="card" data-cat="ai" data-diff="基礎"
+           data-search="スキーマを渡しただけなのに、なぜ llm は壊れた json を返さなくなるのか？ 構造化出力はモデルを賢くするのではなく、スキーマから作った文法で毎トークン「出せる候補」を絞り込み許可外を確率 0 にする仕組みで、max_tokens 切れや拒否では壊れうる。" data-terms="トークン / logits / constrained decoding / 文脈自由文法（CFG） / JSON モード / stop_reason">
+        <h3><a href="2026-12-04.html">スキーマを渡しただけなのに、なぜ LLM は壊れた JSON を返さなくなるのか？</a></h3>
+        <div class="summary">構造化出力はモデルを賢くするのではなく、スキーマから作った文法で毎トークン「出せる候補」を絞り込み許可外を確率 0 にする仕組みで、max_tokens 切れや拒否では壊れうる。</div>
+        <div class="term-hit"></div>
+        <div class="meta"><span class="tag tag-ai">AI</span><span>🌿 基礎</span><span>⏱ 約 8 分</span><span>2026-12-04</span></div>
+      </div>
       <div class="card" data-cat="dev" data-diff="基礎"
            data-search="set -e と書いたのに、なぜシェルスクリプトはエラーの後も走り続けるのか？ bash の set -e は結果を条件として使っていない位置の失敗でしか止まらず、if・&amp;&amp;・パイプの途中・コマンド置換の中の失敗を素通りさせる理由と、pipefail・inherit_errexit・明示チェックでの対策。" data-terms="終了ステータス / errexit（set -e） / pipefail / コマンド置換 / inherit_errexit">
         <h3><a href="2026-12-03.html">set -e と書いたのに、なぜシェルスクリプトはエラーの後も走り続けるのか？</a></h3>

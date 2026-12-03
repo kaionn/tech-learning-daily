@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — スキーマを渡しただけなのに、なぜ LLM は壊れた JSON を返さなくなるのか？</title>
+  <meta name="description" content="構造化出力はモデルを賢くするのではなく、スキーマから作った文法で「次に出せるトークン」を毎回絞り込み、許可外を確率 0 にする。それでも max_tokens 切れと拒否では壊れる。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — スキーマを渡しただけなのに、なぜ LLM は壊れた JSON を返さなくなるのか？">
+  <meta property="og:description" content="構造化出力はモデルを賢くするのではなく、スキーマから作った文法で「次に出せるトークン」を毎回絞り込み、許可外を確率 0 にする。それでも max_tokens 切れと拒否では壊れる。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-04.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-04 (Fri) — 第 139 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-ai">AI</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 8 分</span>
+      </div>
+      <h2 class="article-title">スキーマを渡しただけなのに、なぜ LLM は壊れた JSON を返さなくなるのか？</h2>
+      <p class="lead">プロンプトに「JSON だけを返して」と太字で書いたのに、返ってきたのは「はい、こちらが JSON です」と <code>```json</code> で包まれた文字列だった。そこで正規表現で <code>{</code> から <code>}</code> を切り出すコードを書いた人は多いはずだ。ところが API に JSON Schema を渡す「構造化出力」を使うと、この前置きも閉じ忘れも出なくなる。モデルが急に素直になったのだろうか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>LLM は 1 トークンずつ「全語彙への点数表」から次を選ぶ。プロンプトは点数を動かすだけで、壊れた形のトークンが選ばれる確率は 0 にならない。</li>
+          <li>構造化出力はスキーマを文法に変換し、毎ステップ「文法上いま出せるトークン」以外の確率を 0 にしてから選ばせる。直しているのはモデルではなく選び方だ。</li>
+          <li>保証されるのは形だけで、値の正しさは保証されない。<code>max_tokens</code> 切れや拒否では途中で止まるため、<code>stop_reason</code> を見てからパースする。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>LLM は「次の 1 トークン」を点数表から選び続けている</h3>
+        <p>LLM の出力は一度に文章を書き上げたものではない。<strong>トークン</strong>（モデルが扱う文字列の断片。単語や記号、その一部）を 1 個出し、それを入力に足してまた次の 1 個を出す、という繰り返しで作られる。各ステップでモデルは語彙の全トークンに点数を付ける。この生の点数を <strong>logits</strong> と呼び、確率に変換してから 1 個を選ぶ（サンプリング）。</p>
+        <p>プロンプトに「JSON のみで答えよ」と書くと、<code>{</code> の点数が上がり「はい」の点数が下がる。ただし下がるだけで 0 にはならない。確率が数 % 残っていれば、何百回も呼ぶうちに前置き付きの応答や、閉じ括弧を忘れた応答が混じる。プロンプトは確率を傾けることはできても、候補そのものを消す手段を持たない。</p>
+        <p>OpenAI が以前から提供していた <strong>JSON モード</strong> は、出力が JSON として構文上正しいことに寄せる機能だった。しかし同社の発表は、JSON モードは特定のスキーマに従うことまでは保証しないと明記している。<code>{"name": "Taro"}</code> は JSON として正しいが、<code>age</code> が欲しいアプリには役に立たない。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>文法で「次に出せるトークン」を絞ってから選ばせる</h3>
+        <p>構造化出力の仕組みは <strong>constrained decoding</strong>（制約付きデコーディング）と呼ばれる。まず渡された JSON Schema を <strong>文脈自由文法</strong>（CFG。括弧の入れ子のような再帰的な構造を規則で定義する形式）に変換する。生成中はこの文法を状態機械として持ち、「いま JSON のどこまで書いたか」を追跡する。</p>
+        <p>そして毎ステップ、モデルが点数を付けた後、サンプリングの前に割り込む。文法上いま出してよいトークンの集合を求め、それ以外の確率を 0 に落とす（マスクする）。OpenAI の解説も、許可トークンのリストで次のサンプリングをマスクし、無効なトークンの確率を実質 0 に下げると説明している。</p>
+        <pre class="diagram">JSON Schema
+  │ コンパイル（初回だけ時間がかかる）
+  ▼
+文法 ──▶ 状態機械（いま JSON のどこ？）
+           │ 許可トークン集合
+           ▼
+┌─ 1 トークンごとに繰り返す ───────
+│ ① モデルが全語彙に点数を付ける
+│    Sure 5.0 ／ ! 4.0 ／ { 3.0
+│ ② 許可外の確率を 0 にする
+│    Sure なし ／ ! なし ／ { 3.0
+│ ③ 残りから普段どおり選ぶ ──▶ {
+│ ④ 状態機械を 1 歩進める
+└────────── ▲ ① に戻る</pre>
+        <p>ここで素朴な予想を裏切る点がある。モデルの重みは何も変わっていない。モデルは相変わらず「Sure」を最も出したがっていて、選ぶ側がその選択肢を取り上げているだけだ。OpenAI は複雑なスキーマへの追従評価で、構造化出力を使った <code>gpt-4o-2024-08-06</code> が 100%、使わない <code>gpt-4-0613</code> が 40% 未満だったと報告している。この差はモデルの賢さだけでなく、壊れた選択肢が最初から存在しないことから来ている。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>入力欄に合わせてキーが光ったり消えたりするキーボードで書類を書くようなものだ。書き手（モデル）は自分の判断で次のキーを押すが、書式を壊すキーは押せないようにグレーアウトされている。年齢の欄では数字キーしか押せない。ただし、どの数字を押すかは書き手が決めるので、間違った年齢を打つことはできてしまう。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>スキーマは文法に「コンパイル」される。だから制限と初回コストがある</h3>
+        <p>Claude API ではリクエストの <code>output_config.format</code> にスキーマを渡す。オブジェクトには <code>additionalProperties: false</code> の指定が必須で、モデルは列挙したキーしか返せなくなる。</p>
+        <pre class="code">"output_config": {
+  "format": {
+    "type": "json_schema",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "age":  { "type": "integer" }
+      },
+      "required": ["name", "age"],
+      "additionalProperties": false
+    }
+  }
+}</pre>
+        <p>スキーマを文法に変換する処理は重い。Claude のドキュメントによれば、あるスキーマを初めて使うときは文法のコンパイル分だけ遅延が増え、コンパイル済みの文法は最後の利用から 24 時間キャッシュされる。スキーマの構造を変えるとキャッシュは無効になるが、<code>name</code> や <code>description</code> だけの変更なら無効にならない。リクエストごとにスキーマを動的に組み立てると毎回コンパイルが走るので、スキーマは固定しておくほうが速い。</p>
+        <p>文法で表しにくい制約は使えない。Claude では <code>minimum</code> / <code>maximum</code> などの数値制約や <code>minLength</code> などの文字列制約、再帰スキーマ、<code>oneOf</code> が非対応で、使うと 400 エラーになる。SDK のヘルパーはこれらを説明文に移してモデルに伝え、応答を受け取った後に手元で検証する。また、必須でない（optional な）プロパティは 1 つ増えるごとに文法の状態空間の一部がおおよそ倍になるため、リクエスト全体で optional は 24 個、<code>anyOf</code> などの union 型は 16 個という上限がある。迷ったら <code>required</code> に入れておくと、文法も小さく出力順も安定する（optional なプロパティは必須プロパティの後ろに並び替えられる）。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>それでも壊れる出口は 3 つある</h3>
+        <p>1 つ目は <code>max_tokens</code> 切れだ。マスクは「次の 1 個」を正しくするだけで、生成が途中で打ち切られれば <code>{"age":3</code> のような閉じていない JSON が返る。Claude はこのとき <code>stop_reason: "max_tokens"</code> を返し、ドキュメントは <code>max_tokens</code> を上げての再試行を勧めている。</p>
+        <p>2 つ目は拒否だ。安全上の理由でモデルが断ると <code>stop_reason: "refusal"</code> になり、ステータスは 200 のまま、本文はスキーマに合わないことがある。拒否文がスキーマの制約より優先されるからだ。3 つ目として、Claude では <code>enum</code> の値が大文字小文字だけ違って返ることがあり、比較は大文字小文字を無視して行うよう案内されている。</p>
+        <pre class="code">switch (res.stop_reason) {
+  case "end_turn":   return JSON.parse(text);
+  case "max_tokens": // 途中で切れた。上限を上げて再試行
+  case "refusal":    // スキーマ外の拒否文。パースしない
+}</pre>
+        <p>形を強制すると考える余地が減る、という問題もある。2024 年の論文「Let Me Speak Freely?」は、出力形式を制限すると推論課題の成績が落ち、制約が厳しいほど落ち幅が大きい傾向を報告している。Claude では文法が掛かるのは最終出力だけで、thinking ブロックには掛からない。推論はそちらに任せ、スキーマに長い「reasoning」欄を作らないほうがよい（ドキュメントは、思考過程を求めるプロパティが拒否を招くことがあると注意している）。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>請求書や問い合わせ文からの項目抽出、チケットのカテゴリ分類（<code>enum</code>）、エージェントのツール呼び出し引数（Claude では tool 定義の <code>strict: true</code>）が典型だ。構造化出力に移すと、<code>```json</code> を剥がす正規表現や「パースに失敗したら 3 回まで再生成」するループを消せることが多い。代わりに必要になるのは <code>stop_reason</code> の分岐と、値そのものの業務バリデーション（金額が負でないか、日付が未来でないか）である。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>API キー不要の 30 行の模型で、マスクの効果と <code>max_tokens</code> 切れを確かめる。擬似モデルは「Sure!」と前置きし、年齢を <code>"thirty"</code> と文字で書きたがる性格にしてある。文法は <code>{"age": 整数}</code> だけを受理する。</p>
+        <pre class="code">mkdir -p ~/cd-demo &amp;&amp; cat &gt; ~/cd-demo/cd.py &lt;&lt;'EOF'
+import json, sys
+# 擬似モデルが各トークンに付ける点数（大きいほど出したい）
+BASE = {'Sure': 5.0, '!': 4.0, '"thirty"': 3.5, '{': 3.0, '"age"': 2.5,
+        ':': 2.0, '3': 1.5, '0': 1.4, '}': 1.0, '&lt;eos&gt;': 0.5}
+DIGITS = {'3', '0'}
+
+def allowed(prev):  # {"age": 整数} だけを受理する状態機械
+    if prev is None: return {'{'}
+    if prev == '{': return {'"age"'}
+    if prev == '"age"': return {':'}
+    if prev == ':': return DIGITS
+    if prev in DIGITS: return DIGITS | {'}'}
+    return {'&lt;eos&gt;'}
+
+def score(tok, used):  # 一度出したトークンは大きく減点
+    return BASE[tok] - (10 if tok in used else 0)
+
+def generate(constrained, max_tokens):
+    out, used, prev = [], set(), None
+    for _ in range(max_tokens):
+        cands = allowed(prev) if constrained else set(BASE)
+        wish = max(BASE, key=lambda t: score(t, used))
+        tok = max(cands, key=lambda t: score(t, used))
+        print(f'  候補 {len(cands):&gt;2} 個  本音={wish:&lt;9} 採用={tok}')
+        if tok == '&lt;eos&gt;':
+            return ''.join(out), 'end_turn'
+        out.append(tok); used.add(tok); prev = tok
+    return ''.join(out), 'max_tokens'
+
+limit = int(sys.argv[1]) if len(sys.argv) &gt; 1 else 20
+for constrained in (False, True):
+    print('[制約あり]' if constrained else '[制約なし]')
+    text, reason = generate(constrained, limit)
+    try:
+        json.loads(text); verdict = 'valid JSON'
+    except ValueError:
+        verdict = '壊れた JSON'
+    print(f'  =&gt; {text}  stop={reason}  {verdict}')
+EOF
+python3 ~/cd-demo/cd.py      # 上限 20 トークン
+python3 ~/cd-demo/cd.py 4    # 上限 4 トークン</pre>
+        <p>1 回目、制約なしは <code>Sure!"thirty"{"age":30}</code> という壊れた JSON になり、制約ありは <code>{"age":30}</code> になる。制約ありの行でも「本音」の列はずっと <code>Sure</code> のままで、モデルの好みは変わらず候補だけが 1〜3 個に絞られているのが見える。2 回目は制約ありでも <code>{"age":3</code> で止まり、<code>stop=max_tokens</code> の壊れた JSON になる。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">構造化出力を使えば中身も正しくなる</span> — 保証されるのはスキーマに合う形だけだ。<code>age</code> が整数であることは保証されても、その数字が原文と一致するかはモデルの判断次第なので、値の検証は別に要る。</li>
+          <li><span class="wrong">プロンプトで強く指示すれば同じ効果が得られる</span> — プロンプトは点数を傾けるだけで、形を壊すトークンの確率は 0 にならない。呼び出し回数が増えるほど、まれな崩れが表に出る。</li>
+          <li><span class="wrong">JSON モードと構造化出力は同じもの</span> — JSON モードは JSON 構文に寄せるだけで、必要なキーや型までは強制しない。スキーマへの適合を文法で強制するのが構造化出力だ。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>トークン</dt><dd>LLM が 1 ステップで出力する文字列の断片。単語・記号やその一部。</dd>
+          <dt>logits</dt><dd>モデルが語彙の各トークンに付ける、確率に変換する前の生の点数。</dd>
+          <dt>constrained decoding</dt><dd>文法上許されないトークンの確率を毎ステップ 0 にしてから選ぶ生成方式。</dd>
+          <dt>文脈自由文法（CFG）</dt><dd>入れ子構造を再帰的な規則で定義する形式。JSON Schema の変換先。</dd>
+          <dt>JSON モード</dt><dd>出力を JSON 構文に寄せる機能。特定スキーマへの適合は保証しない。</dd>
+          <dt>stop_reason</dt><dd>生成が止まった理由。<code>end_turn</code>・<code>max_tokens</code>・<code>refusal</code> など。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://openai.com/index/introducing-structured-outputs-in-the-api/">Introducing Structured Outputs in the API (OpenAI)</a> — スキーマを CFG に変換してトークンをマスクする仕組みと、評価結果を開発元自身が説明している。</li>
+          <li><a href="https://platform.claude.com/docs/en/build-with-claude/structured-outputs">Structured outputs (Claude Docs)</a> — 文法キャッシュ、スキーマの制限、複雑さの上限、拒否と max_tokens 時の挙動が一枚にまとまっている。</li>
+          <li><a href="https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md">GBNF Guide (llama.cpp)</a> — 手元のローカルモデルで文法を直接書いて出力を縛れる。文法がどう見えるかを知るのに最適。</li>
+          <li><a href="https://arxiv.org/abs/2408.02442">Let Me Speak Freely? (arXiv 2408.02442)</a> — 形式を縛ると推論の質が落ちうることを実験で示した論文。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>
