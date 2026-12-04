@@ -47,8 +47,8 @@
         <button class="chip" data-cat="ai">AI <span class="chip-count">9</span></button>
         <button class="chip" data-cat="dev" data-overflow="1" hidden>Dev <span class="chip-count">7</span></button>
         <button class="chip" data-cat="frontend" data-overflow="1" hidden>Frontend <span class="chip-count">7</span></button>
+        <button class="chip" data-cat="perf" data-overflow="1" hidden>Perf <span class="chip-count">6</span></button>
         <button class="chip" data-cat="obs" data-overflow="1" hidden>Obs <span class="chip-count">5</span></button>
-        <button class="chip" data-cat="perf" data-overflow="1" hidden>Perf <span class="chip-count">5</span></button>
         <button class="chip chip-more" id="chip-more">+ 4 件</button>
       </div>
       <div class="chip-row" id="diff-chips">
@@ -63,6 +63,13 @@
 
     <section class="section month" data-month="2026-12">
       <div class="section-title">2026 年 12 月 <span class="count"></span></div>
+      <div class="card" data-cat="perf" data-diff="基礎"
+           data-search="負荷試験の p99 は 10ms だったのに、なぜ本番では同じ負荷で数秒待たされるのか？ 「返ってきたら次を送る」負荷試験は詰まった時間帯をほとんど記録しない。協調的省略の仕組みと、到着率で負荷をかける k6 の設定を解説する。" data-terms="VU（Virtual User） / クローズドモデル / オープンモデル / 協調的省略（Coordinated Omission） / dropped_iterations">
+        <h3><a href="2026-12-04-2.html">負荷試験の p99 は 10ms だったのに、なぜ本番では同じ負荷で数秒待たされるのか？</a></h3>
+        <div class="summary">「返ってきたら次を送る」負荷試験は詰まった時間帯をほとんど記録しない。協調的省略の仕組みと、到着率で負荷をかける k6 の設定を解説する。</div>
+        <div class="term-hit"></div>
+        <div class="meta"><span class="tag tag-perf">Perf</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-04</span></div>
+      </div>
       <div class="card" data-cat="ai" data-diff="基礎"
            data-search="スキーマを渡しただけなのに、なぜ llm は壊れた json を返さなくなるのか？ 構造化出力はモデルを賢くするのではなく、スキーマから作った文法で毎トークン「出せる候補」を絞り込み許可外を確率 0 にする仕組みで、max_tokens 切れや拒否では壊れうる。" data-terms="トークン / logits / constrained decoding / 文脈自由文法（CFG） / JSON モード / stop_reason">
         <h3><a href="2026-12-04.html">スキーマを渡しただけなのに、なぜ LLM は壊れた JSON を返さなくなるのか？</a></h3>

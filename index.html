@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tech Learning Daily — スキーマを渡しただけなのに、なぜ LLM は壊れた JSON を返さなくなるのか？</title>
-  <meta name="description" content="構造化出力はモデルを賢くするのではなく、スキーマから作った文法で「次に出せるトークン」を毎回絞り込み、許可外を確率 0 にする。それでも max_tokens 切れと拒否では壊れる。">
+  <title>Tech Learning Daily — 負荷試験の p99 は 10ms だったのに、なぜ本番では同じ負荷で数秒待たされるのか？</title>
+  <meta name="description" content="「返ってきたら次を送る」負荷試験はサーバーが詰まると送信も止め、遅い時間帯をほとんど記録しない。この協調的省略の仕組みと、到着率で負荷をかける k6 の設定を解説する。">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Tech Learning Daily">
-  <meta property="og:title" content="Tech Learning Daily — スキーマを渡しただけなのに、なぜ LLM は壊れた JSON を返さなくなるのか？">
-  <meta property="og:description" content="構造化出力はモデルを賢くするのではなく、スキーマから作った文法で「次に出せるトークン」を毎回絞り込み、許可外を確率 0 にする。それでも max_tokens 切れと拒否では壊れる。">
+  <meta property="og:title" content="Tech Learning Daily — 負荷試験の p99 は 10ms だったのに、なぜ本番では同じ負荷で数秒待たされるのか？">
+  <meta property="og:description" content="「返ってきたら次を送る」負荷試験はサーバーが詰まると送信も止め、遅い時間帯をほとんど記録しない。この協調的省略の仕組みと、到着率で負荷をかける k6 の設定を解説する。">
   <meta property="og:url" content="https://tech-learn.kaion-lab.com/">
   <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -22,175 +22,146 @@
   <div class="container">
     <header>
       <h1>Tech Learning Daily</h1>
-      <div class="date">2026-12-04 (Fri) — 第 139 号</div>
+      <div class="date">2026-12-04 (Fri) — 第 140 号</div>
       <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
     </header>
 
     <article class="article">
       <div class="meta-bar">
-        <span class="tag tag-ai">AI</span>
+        <span class="tag tag-perf">Perf</span>
         <span class="difficulty">🌿 基礎</span>
-        <span class="read-time">⏱ 約 8 分</span>
+        <span class="read-time">⏱ 約 7 分</span>
       </div>
-      <h2 class="article-title">スキーマを渡しただけなのに、なぜ LLM は壊れた JSON を返さなくなるのか？</h2>
-      <p class="lead">プロンプトに「JSON だけを返して」と太字で書いたのに、返ってきたのは「はい、こちらが JSON です」と <code>```json</code> で包まれた文字列だった。そこで正規表現で <code>{</code> から <code>}</code> を切り出すコードを書いた人は多いはずだ。ところが API に JSON Schema を渡す「構造化出力」を使うと、この前置きも閉じ忘れも出なくなる。モデルが急に素直になったのだろうか。</p>
+      <h2 class="article-title">負荷試験の p99 は 10ms だったのに、なぜ本番では同じ負荷で数秒待たされるのか？</h2>
+      <p class="lead">リリース前に k6 で 50 人ぶんの負荷をかけ、p99 が 10ms 台で収まるのを確かめた。ところが本番では、DB が数秒詰まった瞬間に「画面が固まった」という問い合わせが何十件も届いた。試験中にも同じような詰まりは起きていたはずなのに、なぜ数字にはほとんど表れなかったのだろうか。</p>
 
       <div class="tldr">
         <div class="box-title">🎯 3 行まとめ</div>
         <ul>
-          <li>LLM は 1 トークンずつ「全語彙への点数表」から次を選ぶ。プロンプトは点数を動かすだけで、壊れた形のトークンが選ばれる確率は 0 にならない。</li>
-          <li>構造化出力はスキーマを文法に変換し、毎ステップ「文法上いま出せるトークン」以外の確率を 0 にしてから選ばせる。直しているのはモデルではなく選び方だ。</li>
-          <li>保証されるのは形だけで、値の正しさは保証されない。<code>max_tokens</code> 切れや拒否では途中で止まるため、<code>stop_reason</code> を見てからパースする。</li>
+          <li>「返ってきたら次を送る」負荷試験（クローズドモデル）は、サーバーが詰まると送信も止まるので、遅い時間帯のサンプルをほとんど集めない。</li>
+          <li>この「測定側が測られる側に合わせて黙る」現象を協調的省略（coordinated omission）と呼び、p99 などの高パーセンタイルを実際より何桁も良く見せることがある。</li>
+          <li>本番のユーザーはサーバーの都合と無関係に到着するので、k6 では <code>constant-arrival-rate</code> などの到着率ベースの executor で再現し、<code>dropped_iterations</code> も見る。</li>
         </ul>
       </div>
 
       <section class="body-section">
-        <h3>LLM は「次の 1 トークン」を点数表から選び続けている</h3>
-        <p>LLM の出力は一度に文章を書き上げたものではない。<strong>トークン</strong>（モデルが扱う文字列の断片。単語や記号、その一部）を 1 個出し、それを入力に足してまた次の 1 個を出す、という繰り返しで作られる。各ステップでモデルは語彙の全トークンに点数を付ける。この生の点数を <strong>logits</strong> と呼び、確率に変換してから 1 個を選ぶ（サンプリング）。</p>
-        <p>プロンプトに「JSON のみで答えよ」と書くと、<code>{</code> の点数が上がり「はい」の点数が下がる。ただし下がるだけで 0 にはならない。確率が数 % 残っていれば、何百回も呼ぶうちに前置き付きの応答や、閉じ括弧を忘れた応答が混じる。プロンプトは確率を傾けることはできても、候補そのものを消す手段を持たない。</p>
-        <p>OpenAI が以前から提供していた <strong>JSON モード</strong> は、出力が JSON として構文上正しいことに寄せる機能だった。しかし同社の発表は、JSON モードは特定のスキーマに従うことまでは保証しないと明記している。<code>{"name": "Taro"}</code> は JSON として正しいが、<code>age</code> が欲しいアプリには役に立たない。</p>
+        <h3>負荷の掛け方は 2 種類ある</h3>
+        <p>負荷試験ツールの多くは、<strong>VU</strong>（Virtual User: リクエストを送っては応答を待つ処理を繰り返す仮想ユーザー）を何人並べるかで負荷を表す。k6 の <code>constant-vus</code> executor（executor: 負荷の掛け方を決める k6 の部品）はその代表だ。1 人の VU は、前のリクエストの応答が返るまで次を送らない。</p>
+        <p>k6 のドキュメントはこの方式を<strong>クローズドモデル</strong>と呼び、「次の反復は前の反復が終わるまで始まらない」と説明している。対になるのが<strong>オープンモデル</strong>で、こちらは応答を待たずに、決めた到着率（1 秒あたり何件の反復を始めるか）でリクエストを送り込む。</p>
+        <p>どちらでも「1 秒に 50 件程度」の負荷は作れるので、平常時の数字はほぼ同じになる。違いが出るのは、サーバーが遅くなった瞬間だ。</p>
       </section>
 
       <section class="body-section">
-        <h3>文法で「次に出せるトークン」を絞ってから選ばせる</h3>
-        <p>構造化出力の仕組みは <strong>constrained decoding</strong>（制約付きデコーディング）と呼ばれる。まず渡された JSON Schema を <strong>文脈自由文法</strong>（CFG。括弧の入れ子のような再帰的な構造を規則で定義する形式）に変換する。生成中はこの文法を状態機械として持ち、「いま JSON のどこまで書いたか」を追跡する。</p>
-        <p>そして毎ステップ、モデルが点数を付けた後、サンプリングの前に割り込む。文法上いま出してよいトークンの集合を求め、それ以外の確率を 0 に落とす（マスクする）。OpenAI の解説も、許可トークンのリストで次のサンプリングをマスクし、無効なトークンの確率を実質 0 に下げると説明している。</p>
-        <pre class="diagram">JSON Schema
-  │ コンパイル（初回だけ時間がかかる）
-  ▼
-文法 ──▶ 状態機械（いま JSON のどこ？）
-           │ 許可トークン集合
-           ▼
-┌─ 1 トークンごとに繰り返す ───────
-│ ① モデルが全語彙に点数を付ける
-│    Sure 5.0 ／ ! 4.0 ／ { 3.0
-│ ② 許可外の確率を 0 にする
-│    Sure なし ／ ! なし ／ { 3.0
-│ ③ 残りから普段どおり選ぶ ──▶ {
-│ ④ 状態機械を 1 歩進める
-└────────── ▲ ① に戻る</pre>
-        <p>ここで素朴な予想を裏切る点がある。モデルの重みは何も変わっていない。モデルは相変わらず「Sure」を最も出したがっていて、選ぶ側がその選択肢を取り上げているだけだ。OpenAI は複雑なスキーマへの追従評価で、構造化出力を使った <code>gpt-4o-2024-08-06</code> が 100%、使わない <code>gpt-4-0613</code> が 40% 未満だったと報告している。この差はモデルの賢さだけでなく、壊れた選択肢が最初から存在しないことから来ている。</p>
+        <h3>サーバーが詰まると、クローズドモデルは送るのをやめる</h3>
+        <p>クローズドモデルでは同時に処理中のリクエスト数が VU 数で固定される。過去記事で扱ったリトルの法則（同時実行数 ≒ スループット × レイテンシ）に当てはめると、同時実行数が固定のままレイテンシが 100 倍になれば、スループットは 1/100 に落ちるしかない。つまりサーバーが遅くなるほど、試験ツールは自動的に送信ペースを落とす。</p>
+        <p>具体的に、10ms で応答するサーバーが 2 秒間だけ完全に止まった場面を考える。1 VU のクローズドモデルなら、止まった瞬間に送った 1 件が 2 秒待たされ、その間は次の 1 件が送られない。結果として「2 秒の停止」は「遅いサンプル 1 件」としてしか記録されない。数百件のうちの 1 件なので、p99 にはまず届かない。</p>
+        <pre class="diagram">サーバーが 5〜7 秒目に 2 秒止まる
+（▼ = 1 件の送信）
+
+■ クローズド（1 VU：返ってきたら次）
+ 5s まで  ▼▼▼▼▼▼▼▼
+ 停止中   ▼ ……… 2 秒待って返る
+ 7s 以降  ▼▼▼▼▼▼▼▼
+ ▶ 遅い記録は 1 件だけ
+
+■ オープン（50 件/秒で到着し続ける）
+ 5s まで  ▼▼▼▼▼▼▼▼
+ 停止中   ▼▼▼▼▼▼▼▼ ─▶ 約 100 件が列に
+ 7s 以降  ▼▼▼▼▼▼▼▼ ─▶ 列が捌けるまで遅い
+ ▶ 遅い記録は 190 件以上</pre>
+        <p>本番のユーザーは、他人のリクエストが詰まっているかどうかを知らない。停止中の 2 秒間にも 1 秒 50 人のペースで到着し、全員が列に並ぶ。さらに停止明けには溜まった列を先に捌く必要があるので、停止後に来た人まで待たされる。p99 の 10ms は「試験ツールが黙っていた 2 秒間」を数えなかった結果であり、サーバーが速かった証拠ではない。</p>
       </section>
 
       <div class="analogy">
         <div class="box-title">🍱 たとえるなら</div>
-        <p>入力欄に合わせてキーが光ったり消えたりするキーボードで書類を書くようなものだ。書き手（モデル）は自分の判断で次のキーを押すが、書式を壊すキーは押せないようにグレーアウトされている。年齢の欄では数字キーしか押せない。ただし、どの数字を押すかは書き手が決めるので、間違った年齢を打つことはできてしまう。</p>
+        <p>ラーメン屋の待ち時間を、店の前に立つ調査員 1 人で測る。調査員は「食べ終わったら次の 1 杯を注文する」ルールで動く。厨房が 20 分止まっても、調査員の記録は「1 杯だけ 20 分かかった」になる。ところが実際の通りでは、その 20 分の間にも客が次々にやって来て行列を作っている。調査員は行列の最後尾に並ばないので、行列そのものを一度も見ていない。</p>
       </div>
 
       <section class="body-section">
-        <h3>スキーマは文法に「コンパイル」される。だから制限と初回コストがある</h3>
-        <p>Claude API ではリクエストの <code>output_config.format</code> にスキーマを渡す。オブジェクトには <code>additionalProperties: false</code> の指定が必須で、モデルは列挙したキーしか返せなくなる。</p>
-        <pre class="code">"output_config": {
-  "format": {
-    "type": "json_schema",
-    "schema": {
-      "type": "object",
-      "properties": {
-        "name": { "type": "string" },
-        "age":  { "type": "integer" }
-      },
-      "required": ["name", "age"],
-      "additionalProperties": false
-    }
-  }
-}</pre>
-        <p>スキーマを文法に変換する処理は重い。Claude のドキュメントによれば、あるスキーマを初めて使うときは文法のコンパイル分だけ遅延が増え、コンパイル済みの文法は最後の利用から 24 時間キャッシュされる。スキーマの構造を変えるとキャッシュは無効になるが、<code>name</code> や <code>description</code> だけの変更なら無効にならない。リクエストごとにスキーマを動的に組み立てると毎回コンパイルが走るので、スキーマは固定しておくほうが速い。</p>
-        <p>文法で表しにくい制約は使えない。Claude では <code>minimum</code> / <code>maximum</code> などの数値制約や <code>minLength</code> などの文字列制約、再帰スキーマ、<code>oneOf</code> が非対応で、使うと 400 エラーになる。SDK のヘルパーはこれらを説明文に移してモデルに伝え、応答を受け取った後に手元で検証する。また、必須でない（optional な）プロパティは 1 つ増えるごとに文法の状態空間の一部がおおよそ倍になるため、リクエスト全体で optional は 24 個、<code>anyOf</code> などの union 型は 16 個という上限がある。迷ったら <code>required</code> に入れておくと、文法も小さく出力順も安定する（optional なプロパティは必須プロパティの後ろに並び替えられる）。</p>
+        <h3>名前のついた計測の罠：協調的省略</h3>
+        <p>この現象は Gil Tene が<strong>協調的省略</strong>（Coordinated Omission: 測定側が測られる側に合わせて送信を控え、遅い時間帯の測定を取りこぼすこと）と名付けた。k6 のドキュメントも、遅い応答が到着率を下げてしまうクローズドモデルの欠点をこの名前で紹介している。</p>
+        <p>影響は誤差の範囲に収まらない。Tene の負荷試験ツール wrk2 の README には、サーバープロセスを約 1.4 秒止めた実験が載っている。補正しない計測の p99 は 6.04ms、本来送るはずだった時刻から測る補正済みの p99 は 1.27 秒で、約 200 倍の差がついた。止まった時間は試験全体のごく一部でも、高パーセンタイルは丸ごと書き換わる。</p>
+        <p>wrk2 がやっている補正は「レイテンシを実際に送った時刻ではなく、送るはずだった時刻から測る」ことだ。一定レートで送る予定表があるからこそ、「本来ならこの時刻にユーザーが来ていた」と言える。到着率を決めない限り、ツールは失われたサンプルの数も時刻も知りようがない。</p>
       </section>
 
       <section class="body-section">
-        <h3>それでも壊れる出口は 3 つある</h3>
-        <p>1 つ目は <code>max_tokens</code> 切れだ。マスクは「次の 1 個」を正しくするだけで、生成が途中で打ち切られれば <code>{"age":3</code> のような閉じていない JSON が返る。Claude はこのとき <code>stop_reason: "max_tokens"</code> を返し、ドキュメントは <code>max_tokens</code> を上げての再試行を勧めている。</p>
-        <p>2 つ目は拒否だ。安全上の理由でモデルが断ると <code>stop_reason: "refusal"</code> になり、ステータスは 200 のまま、本文はスキーマに合わないことがある。拒否文がスキーマの制約より優先されるからだ。3 つ目として、Claude では <code>enum</code> の値が大文字小文字だけ違って返ることがあり、比較は大文字小文字を無視して行うよう案内されている。</p>
-        <pre class="code">switch (res.stop_reason) {
-  case "end_turn":   return JSON.parse(text);
-  case "max_tokens": // 途中で切れた。上限を上げて再試行
-  case "refusal":    // スキーマ外の拒否文。パースしない
-}</pre>
-        <p>形を強制すると考える余地が減る、という問題もある。2024 年の論文「Let Me Speak Freely?」は、出力形式を制限すると推論課題の成績が落ち、制約が厳しいほど落ち幅が大きい傾向を報告している。Claude では文法が掛かるのは最終出力だけで、thinking ブロックには掛からない。推論はそちらに任せ、スキーマに長い「reasoning」欄を作らないほうがよい（ドキュメントは、思考過程を求めるプロパティが拒否を招くことがあると注意している）。</p>
+        <h3>k6 で「到着し続けるユーザー」を再現する</h3>
+        <p>k6 では <code>constant-arrival-rate</code>（一定の到着率）または <code>ramping-arrival-rate</code>（到着率を段階的に変える）を使うとオープンモデルになる。最小構成は次のとおりだ。</p>
+        <pre class="code">export const options = {
+  scenarios: {
+    checkout: {
+      executor: 'constant-arrival-rate',
+      rate: 50,            // timeUnit あたりに始める反復数
+      timeUnit: '1s',      // 省略時も '1s'
+      duration: '5m',
+      preAllocatedVUs: 50, // 開始前に用意する VU
+      maxVUs: 500,         // 省略時は preAllocatedVUs と同じ
+    },
+  },
+  thresholds: { dropped_iterations: ['count&lt;1'] },
+};</pre>
+        <p>ここで VU は「客」ではなく「到着した客を担当する店員」に変わる。応答が遅くなると担当中の VU が戻ってこないので、k6 は <code>maxVUs</code> まで VU を追加して到着率を守ろうとする。<code>maxVUs</code> を省略すると <code>preAllocatedVUs</code> と同じ値になり、追加の余地が無い。その状態でサーバーが詰まると空いた VU が尽き、始められなかった反復は <code>dropped_iterations</code> というカウンタに積まれる。</p>
+        <p>k6 のドキュメントによれば、<code>dropped_iterations</code> が試験の冒頭で出るなら単に VU の割り当て不足で、途中から出るならサーバー側の性能劣化を示している可能性がある。つまりこのカウンタは「試験ツールがまた黙り始めた」ことを知らせる警報だ。上の例のように閾値を置いておけば、黙った分を見落としたまま試験が緑で終わる事態を防げる。</p>
       </section>
 
       <div class="practical">
         <div class="box-title">💼 実務でどう出会うか</div>
-        <p>請求書や問い合わせ文からの項目抽出、チケットのカテゴリ分類（<code>enum</code>）、エージェントのツール呼び出し引数（Claude では tool 定義の <code>strict: true</code>）が典型だ。構造化出力に移すと、<code>```json</code> を剥がす正規表現や「パースに失敗したら 3 回まで再生成」するループを消せることが多い。代わりに必要になるのは <code>stop_reason</code> の分岐と、値そのものの業務バリデーション（金額が負でないか、日付が未来でないか）である。</p>
+        <p>「VU 50 で p99 OK」という試験結果をもとにリリース判定をする場面で、最初に疑うべき箇所だ。試験レポートに RPS のグラフがあれば、レイテンシが跳ねた時間帯に RPS が落ち込んでいないかを見る。落ち込んでいれば、その時間帯の遅延は記録から抜けている。外部から叩かれる API や EC サイトのように、利用者が互いの待ち具合を知らずに到着するサービスは、到着率ベースで試すほうが本番に近い。逆に、ワーカーが一定数でキューを順に処理するバッチのように、本当に「終わったら次」で動く系はクローズドモデルが実態に合う。</p>
       </div>
 
       <div class="hands-on">
         <div class="box-title">⌨️ 手を動かす（5 分）</div>
-        <p>API キー不要の 30 行の模型で、マスクの効果と <code>max_tokens</code> 切れを確かめる。擬似モデルは「Sure!」と前置きし、年齢を <code>"thirty"</code> と文字で書きたがる性格にしてある。文法は <code>{"age": 整数}</code> だけを受理する。</p>
-        <pre class="code">mkdir -p ~/cd-demo &amp;&amp; cat &gt; ~/cd-demo/cd.py &lt;&lt;'EOF'
-import json, sys
-# 擬似モデルが各トークンに付ける点数（大きいほど出したい）
-BASE = {'Sure': 5.0, '!': 4.0, '"thirty"': 3.5, '{': 3.0, '"age"': 2.5,
-        ':': 2.0, '3': 1.5, '0': 1.4, '}': 1.0, '&lt;eos&gt;': 0.5}
-DIGITS = {'3', '0'}
-
-def allowed(prev):  # {"age": 整数} だけを受理する状態機械
-    if prev is None: return {'{'}
-    if prev == '{': return {'"age"'}
-    if prev == '"age"': return {':'}
-    if prev == ':': return DIGITS
-    if prev in DIGITS: return DIGITS | {'}'}
-    return {'&lt;eos&gt;'}
-
-def score(tok, used):  # 一度出したトークンは大きく減点
-    return BASE[tok] - (10 if tok in used else 0)
-
-def generate(constrained, max_tokens):
-    out, used, prev = [], set(), None
-    for _ in range(max_tokens):
-        cands = allowed(prev) if constrained else set(BASE)
-        wish = max(BASE, key=lambda t: score(t, used))
-        tok = max(cands, key=lambda t: score(t, used))
-        print(f'  候補 {len(cands):&gt;2} 個  本音={wish:&lt;9} 採用={tok}')
-        if tok == '&lt;eos&gt;':
-            return ''.join(out), 'end_turn'
-        out.append(tok); used.add(tok); prev = tok
-    return ''.join(out), 'max_tokens'
-
-limit = int(sys.argv[1]) if len(sys.argv) &gt; 1 else 20
-for constrained in (False, True):
-    print('[制約あり]' if constrained else '[制約なし]')
-    text, reason = generate(constrained, limit)
-    try:
-        json.loads(text); verdict = 'valid JSON'
-    except ValueError:
-        verdict = '壊れた JSON'
-    print(f'  =&gt; {text}  stop={reason}  {verdict}')
+        <p>10ms で応答するサーバーが 5〜7 秒目に止まる状況を、2 つのモデルで「測る」シミュレーションだ。Python 3 だけで動き、外部ライブラリは要らない。</p>
+        <pre class="code">cat &gt; /tmp/co.py &lt;&lt;'EOF'
+SVC, STALL = 0.010, (5.0, 7.0)
+def serve(t):
+    if STALL[0] &lt;= t &lt; STALL[1]: t = STALL[1]
+    return t + SVC
+def p(xs, q):
+    xs = sorted(xs); return xs[int(len(xs) * q) - 1] * 1000
+t, closed = 0.0, []          # 1 VU: 返ってきたら次
+while t &lt; 10:
+    end = serve(t); closed.append(end - t); t = end + 0.010
+free, opened = 0.0, []       # 50 件/秒で到着
+for i in range(500):
+    arrive = i * 0.02
+    end = serve(max(arrive, free)); free = end
+    opened.append(end - arrive)  # 到着予定から計測
+for name, xs in (("closed", closed), ("open", opened)):
+    print(f"{name:6} n={len(xs):3} p50={p(xs,.5):6.0f}ms "
+          f"p99={p(xs,.99):5.0f}ms slow={sum(x&gt;0.1 for x in xs)}")
 EOF
-python3 ~/cd-demo/cd.py      # 上限 20 トークン
-python3 ~/cd-demo/cd.py 4    # 上限 4 トークン</pre>
-        <p>1 回目、制約なしは <code>Sure!"thirty"{"age":30}</code> という壊れた JSON になり、制約ありは <code>{"age":30}</code> になる。制約ありの行でも「本音」の列はずっと <code>Sure</code> のままで、モデルの好みは変わらず候補だけが 1〜3 個に絞られているのが見える。2 回目は制約ありでも <code>{"age":3</code> で止まり、<code>stop=max_tokens</code> の壊れた JSON になる。</p>
+python3 /tmp/co.py</pre>
+        <p>手元では <code>closed n=402 p50=10ms p99=10ms slow=1</code>、<code>open n=500 p50=10ms p99=1960ms slow=191</code> が出た。同じサーバー・同じ停止なのに、クローズドでは 100ms を超えたサンプルが 1 件しかなく、オープンでは 191 件ある。<code>STALL</code> を <code>(5.0, 5.5)</code> に縮めたり、到着間隔の <code>0.02</code> を変えたりして、p99 がどう動くかも確かめてほしい。</p>
       </div>
 
       <div class="misconceptions">
         <div class="box-title">🙅 よくある誤解</div>
         <ul>
-          <li><span class="wrong">構造化出力を使えば中身も正しくなる</span> — 保証されるのはスキーマに合う形だけだ。<code>age</code> が整数であることは保証されても、その数字が原文と一致するかはモデルの判断次第なので、値の検証は別に要る。</li>
-          <li><span class="wrong">プロンプトで強く指示すれば同じ効果が得られる</span> — プロンプトは点数を傾けるだけで、形を壊すトークンの確率は 0 にならない。呼び出し回数が増えるほど、まれな崩れが表に出る。</li>
-          <li><span class="wrong">JSON モードと構造化出力は同じもの</span> — JSON モードは JSON 構文に寄せるだけで、必要なキーや型までは強制しない。スキーマへの適合を文法で強制するのが構造化出力だ。</li>
+          <li><span class="wrong">VU 数を増やせば本番に近づく</span> — VU を増やしても「返ってきたら次」のルールは変わらないので、詰まったときに送信が止まる性質はそのまま残る。必要なのは数ではなく、応答と無関係に到着させる方式だ。</li>
+          <li><span class="wrong">試験中のエラー率が 0% なら遅延も問題ない</span> — クローズドモデルでは遅い時間帯にリクエスト自体が送られないので、エラーも遅延も「起きなかった」のではなく「測られなかった」可能性がある。RPS の落ち込みや <code>dropped_iterations</code> と合わせて読む。</li>
+          <li><span class="wrong">オープンモデルにすれば計測は自動的に正しくなる</span> — <code>maxVUs</code> が足りないと反復は落とされ、落ちた分のレイテンシは記録されない。<code>dropped_iterations</code> が 0 であることを確かめて初めて、予定どおり到着させられたと言える。</li>
         </ul>
       </div>
 
       <div class="glossary">
         <div class="box-title">📖 用語ミニ辞典</div>
         <dl>
-          <dt>トークン</dt><dd>LLM が 1 ステップで出力する文字列の断片。単語・記号やその一部。</dd>
-          <dt>logits</dt><dd>モデルが語彙の各トークンに付ける、確率に変換する前の生の点数。</dd>
-          <dt>constrained decoding</dt><dd>文法上許されないトークンの確率を毎ステップ 0 にしてから選ぶ生成方式。</dd>
-          <dt>文脈自由文法（CFG）</dt><dd>入れ子構造を再帰的な規則で定義する形式。JSON Schema の変換先。</dd>
-          <dt>JSON モード</dt><dd>出力を JSON 構文に寄せる機能。特定スキーマへの適合は保証しない。</dd>
-          <dt>stop_reason</dt><dd>生成が止まった理由。<code>end_turn</code>・<code>max_tokens</code>・<code>refusal</code> など。</dd>
+          <dt>VU（Virtual User）</dt><dd>負荷試験ツールの中で、リクエストを送り応答を待つ処理を繰り返す仮想ユーザー。</dd>
+          <dt>クローズドモデル</dt><dd>前の反復が終わるまで次を始めない負荷の掛け方。同時実行数が固定され、遅くなると送信ペースも落ちる。</dd>
+          <dt>オープンモデル</dt><dd>応答と無関係に、決めた到着率で反復を始める負荷の掛け方。本番の利用者の到着に近い。</dd>
+          <dt>協調的省略（Coordinated Omission）</dt><dd>測定側が測られる側に合わせて送信を控え、遅い時間帯のサンプルを取りこぼす現象。</dd>
+          <dt>dropped_iterations</dt><dd>到着率ベースの k6 executor で、空き VU が無く始められなかった反復の数を数えるカウンタ。</dd>
         </dl>
       </div>
 
       <div class="further-reading">
         <div class="box-title">🔗 もっと深く</div>
         <ul>
-          <li><a href="https://openai.com/index/introducing-structured-outputs-in-the-api/">Introducing Structured Outputs in the API (OpenAI)</a> — スキーマを CFG に変換してトークンをマスクする仕組みと、評価結果を開発元自身が説明している。</li>
-          <li><a href="https://platform.claude.com/docs/en/build-with-claude/structured-outputs">Structured outputs (Claude Docs)</a> — 文法キャッシュ、スキーマの制限、複雑さの上限、拒否と max_tokens 時の挙動が一枚にまとまっている。</li>
-          <li><a href="https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md">GBNF Guide (llama.cpp)</a> — 手元のローカルモデルで文法を直接書いて出力を縛れる。文法がどう見えるかを知るのに最適。</li>
-          <li><a href="https://arxiv.org/abs/2408.02442">Let Me Speak Freely? (arXiv 2408.02442)</a> — 形式を縛ると推論の質が落ちうることを実験で示した論文。</li>
+          <li><a href="https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/open-vs-closed/">Open and closed models (Grafana k6)</a> — 同じ 6 秒かかるリクエストで、2 つのモデルの反復数が 10 対 60 に分かれる例が短く読める。</li>
+          <li><a href="https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/dropped-iterations/">Dropped iterations (Grafana k6)</a> — 反復が落ちる原因の切り分けと、閾値で「許容できる落ち率」を決める考え方。</li>
+          <li><a href="https://github.com/giltene/wrk2">giltene/wrk2 README</a> — サーバーを止めた実験で、補正前後の p99 が約 200 倍ずれる実データと、予定時刻から測る補正の説明。</li>
+          <li><a href="https://www.scylladb.com/2021/04/22/on-coordinated-omission/">On Coordinated Omission (ScyllaDB)</a> — DB の負荷試験の文脈で、協調的省略が起きる条件と避け方を図付きで整理している。</li>
         </ul>
       </div>
     </article>
@@ -198,6 +169,11 @@ python3 ~/cd-demo/cd.py 4    # 上限 4 トークン</pre>
     <!-- recent:start -->
     <section class="section recent-articles">
       <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-12-04.html">スキーマを渡しただけなのに、なぜ LLM は壊れた JSON を返さなくなるのか？</a></h3>
+        <div class="summary">構造化出力はモデルを賢くするのではなく、スキーマから作った文法で毎トークン「出せる候補」を絞り込み許可外を確率 0 にする仕組みで、max_tokens 切れや拒否では壊れうる。</div>
+        <div class="meta"><span class="tag tag-ai">AI</span><span>🌿 基礎</span><span>⏱ 約 8 分</span><span>2026-12-04</span></div>
+      </div>
       <div class="card">
         <h3><a href="archive/2026-12-03.html">set -e と書いたのに、なぜシェルスクリプトはエラーの後も走り続けるのか？</a></h3>
         <div class="summary">Bash の set -e は結果を条件として使っていない位置の失敗でしか止まらず、if・&amp;&amp;・パイプの途中・コマンド置換の中の失敗を素通りさせる理由と、pipefail・inherit_errexit・明示チェックでの対策。</div>
@@ -212,11 +188,6 @@ python3 ~/cd-demo/cd.py 4    # 上限 4 トークン</pre>
         <h3><a href="archive/2026-11-30.html">KEYS * を 1 回叩いただけなのに、なぜ Redis の全クライアントがタイムアウトするのか？</a></h3>
         <div class="summary">Redis はコマンドを 1 本のメインスレッドで順に実行するため、パターンに関係なく全キーを調べる KEYS は実行中ほかの全クライアントを待たせる。SCAN のカーソルと保証、DEL と UNLINK の違い、SLOWLOG での原因調査、io-threads では解消しない理由まで。</div>
         <div class="meta"><span class="tag tag-db">DB</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-11-30</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-11-29.html">除外リストに NULL が 1 つ混じっただけなのに、なぜ NOT IN の結果は 0 件になるのか？</a></h3>
-        <div class="summary">SQL は true・false・unknown の三値論理で動き WHERE は true の行だけを返すため、NULL を 1 つ含む NOT IN は 0 件になる。NOT EXISTS・IS DISTINCT FROM での回避と、CHECK・UNIQUE が NULL を通す逆向きの規則まで。</div>
-        <div class="meta"><span class="tag tag-db">DB</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-11-29</span></div>
       </div>
       <div class="recent-more"><a href="archive/">アーカイブですべて見る →</a></div>
     </section>

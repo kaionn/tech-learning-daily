@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — 負荷試験の p99 は 10ms だったのに、なぜ本番では同じ負荷で数秒待たされるのか？</title>
+  <meta name="description" content="「返ってきたら次を送る」負荷試験はサーバーが詰まると送信も止め、遅い時間帯をほとんど記録しない。この協調的省略の仕組みと、到着率で負荷をかける k6 の設定を解説する。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — 負荷試験の p99 は 10ms だったのに、なぜ本番では同じ負荷で数秒待たされるのか？">
+  <meta property="og:description" content="「返ってきたら次を送る」負荷試験はサーバーが詰まると送信も止め、遅い時間帯をほとんど記録しない。この協調的省略の仕組みと、到着率で負荷をかける k6 の設定を解説する。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-04-2.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-04 (Fri) — 第 140 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-perf">Perf</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">負荷試験の p99 は 10ms だったのに、なぜ本番では同じ負荷で数秒待たされるのか？</h2>
+      <p class="lead">リリース前に k6 で 50 人ぶんの負荷をかけ、p99 が 10ms 台で収まるのを確かめた。ところが本番では、DB が数秒詰まった瞬間に「画面が固まった」という問い合わせが何十件も届いた。試験中にも同じような詰まりは起きていたはずなのに、なぜ数字にはほとんど表れなかったのだろうか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>「返ってきたら次を送る」負荷試験（クローズドモデル）は、サーバーが詰まると送信も止まるので、遅い時間帯のサンプルをほとんど集めない。</li>
+          <li>この「測定側が測られる側に合わせて黙る」現象を協調的省略（coordinated omission）と呼び、p99 などの高パーセンタイルを実際より何桁も良く見せることがある。</li>
+          <li>本番のユーザーはサーバーの都合と無関係に到着するので、k6 では <code>constant-arrival-rate</code> などの到着率ベースの executor で再現し、<code>dropped_iterations</code> も見る。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>負荷の掛け方は 2 種類ある</h3>
+        <p>負荷試験ツールの多くは、<strong>VU</strong>（Virtual User: リクエストを送っては応答を待つ処理を繰り返す仮想ユーザー）を何人並べるかで負荷を表す。k6 の <code>constant-vus</code> executor（executor: 負荷の掛け方を決める k6 の部品）はその代表だ。1 人の VU は、前のリクエストの応答が返るまで次を送らない。</p>
+        <p>k6 のドキュメントはこの方式を<strong>クローズドモデル</strong>と呼び、「次の反復は前の反復が終わるまで始まらない」と説明している。対になるのが<strong>オープンモデル</strong>で、こちらは応答を待たずに、決めた到着率（1 秒あたり何件の反復を始めるか）でリクエストを送り込む。</p>
+        <p>どちらでも「1 秒に 50 件程度」の負荷は作れるので、平常時の数字はほぼ同じになる。違いが出るのは、サーバーが遅くなった瞬間だ。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>サーバーが詰まると、クローズドモデルは送るのをやめる</h3>
+        <p>クローズドモデルでは同時に処理中のリクエスト数が VU 数で固定される。過去記事で扱ったリトルの法則（同時実行数 ≒ スループット × レイテンシ）に当てはめると、同時実行数が固定のままレイテンシが 100 倍になれば、スループットは 1/100 に落ちるしかない。つまりサーバーが遅くなるほど、試験ツールは自動的に送信ペースを落とす。</p>
+        <p>具体的に、10ms で応答するサーバーが 2 秒間だけ完全に止まった場面を考える。1 VU のクローズドモデルなら、止まった瞬間に送った 1 件が 2 秒待たされ、その間は次の 1 件が送られない。結果として「2 秒の停止」は「遅いサンプル 1 件」としてしか記録されない。数百件のうちの 1 件なので、p99 にはまず届かない。</p>
+        <pre class="diagram">サーバーが 5〜7 秒目に 2 秒止まる
+（▼ = 1 件の送信）
+
+■ クローズド（1 VU：返ってきたら次）
+ 5s まで  ▼▼▼▼▼▼▼▼
+ 停止中   ▼ ……… 2 秒待って返る
+ 7s 以降  ▼▼▼▼▼▼▼▼
+ ▶ 遅い記録は 1 件だけ
+
+■ オープン（50 件/秒で到着し続ける）
+ 5s まで  ▼▼▼▼▼▼▼▼
+ 停止中   ▼▼▼▼▼▼▼▼ ─▶ 約 100 件が列に
+ 7s 以降  ▼▼▼▼▼▼▼▼ ─▶ 列が捌けるまで遅い
+ ▶ 遅い記録は 190 件以上</pre>
+        <p>本番のユーザーは、他人のリクエストが詰まっているかどうかを知らない。停止中の 2 秒間にも 1 秒 50 人のペースで到着し、全員が列に並ぶ。さらに停止明けには溜まった列を先に捌く必要があるので、停止後に来た人まで待たされる。p99 の 10ms は「試験ツールが黙っていた 2 秒間」を数えなかった結果であり、サーバーが速かった証拠ではない。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>ラーメン屋の待ち時間を、店の前に立つ調査員 1 人で測る。調査員は「食べ終わったら次の 1 杯を注文する」ルールで動く。厨房が 20 分止まっても、調査員の記録は「1 杯だけ 20 分かかった」になる。ところが実際の通りでは、その 20 分の間にも客が次々にやって来て行列を作っている。調査員は行列の最後尾に並ばないので、行列そのものを一度も見ていない。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>名前のついた計測の罠：協調的省略</h3>
+        <p>この現象は Gil Tene が<strong>協調的省略</strong>（Coordinated Omission: 測定側が測られる側に合わせて送信を控え、遅い時間帯の測定を取りこぼすこと）と名付けた。k6 のドキュメントも、遅い応答が到着率を下げてしまうクローズドモデルの欠点をこの名前で紹介している。</p>
+        <p>影響は誤差の範囲に収まらない。Tene の負荷試験ツール wrk2 の README には、サーバープロセスを約 1.4 秒止めた実験が載っている。補正しない計測の p99 は 6.04ms、本来送るはずだった時刻から測る補正済みの p99 は 1.27 秒で、約 200 倍の差がついた。止まった時間は試験全体のごく一部でも、高パーセンタイルは丸ごと書き換わる。</p>
+        <p>wrk2 がやっている補正は「レイテンシを実際に送った時刻ではなく、送るはずだった時刻から測る」ことだ。一定レートで送る予定表があるからこそ、「本来ならこの時刻にユーザーが来ていた」と言える。到着率を決めない限り、ツールは失われたサンプルの数も時刻も知りようがない。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>k6 で「到着し続けるユーザー」を再現する</h3>
+        <p>k6 では <code>constant-arrival-rate</code>（一定の到着率）または <code>ramping-arrival-rate</code>（到着率を段階的に変える）を使うとオープンモデルになる。最小構成は次のとおりだ。</p>
+        <pre class="code">export const options = {
+  scenarios: {
+    checkout: {
+      executor: 'constant-arrival-rate',
+      rate: 50,            // timeUnit あたりに始める反復数
+      timeUnit: '1s',      // 省略時も '1s'
+      duration: '5m',
+      preAllocatedVUs: 50, // 開始前に用意する VU
+      maxVUs: 500,         // 省略時は preAllocatedVUs と同じ
+    },
+  },
+  thresholds: { dropped_iterations: ['count&lt;1'] },
+};</pre>
+        <p>ここで VU は「客」ではなく「到着した客を担当する店員」に変わる。応答が遅くなると担当中の VU が戻ってこないので、k6 は <code>maxVUs</code> まで VU を追加して到着率を守ろうとする。<code>maxVUs</code> を省略すると <code>preAllocatedVUs</code> と同じ値になり、追加の余地が無い。その状態でサーバーが詰まると空いた VU が尽き、始められなかった反復は <code>dropped_iterations</code> というカウンタに積まれる。</p>
+        <p>k6 のドキュメントによれば、<code>dropped_iterations</code> が試験の冒頭で出るなら単に VU の割り当て不足で、途中から出るならサーバー側の性能劣化を示している可能性がある。つまりこのカウンタは「試験ツールがまた黙り始めた」ことを知らせる警報だ。上の例のように閾値を置いておけば、黙った分を見落としたまま試験が緑で終わる事態を防げる。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>「VU 50 で p99 OK」という試験結果をもとにリリース判定をする場面で、最初に疑うべき箇所だ。試験レポートに RPS のグラフがあれば、レイテンシが跳ねた時間帯に RPS が落ち込んでいないかを見る。落ち込んでいれば、その時間帯の遅延は記録から抜けている。外部から叩かれる API や EC サイトのように、利用者が互いの待ち具合を知らずに到着するサービスは、到着率ベースで試すほうが本番に近い。逆に、ワーカーが一定数でキューを順に処理するバッチのように、本当に「終わったら次」で動く系はクローズドモデルが実態に合う。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>10ms で応答するサーバーが 5〜7 秒目に止まる状況を、2 つのモデルで「測る」シミュレーションだ。Python 3 だけで動き、外部ライブラリは要らない。</p>
+        <pre class="code">cat &gt; /tmp/co.py &lt;&lt;'EOF'
+SVC, STALL = 0.010, (5.0, 7.0)
+def serve(t):
+    if STALL[0] &lt;= t &lt; STALL[1]: t = STALL[1]
+    return t + SVC
+def p(xs, q):
+    xs = sorted(xs); return xs[int(len(xs) * q) - 1] * 1000
+t, closed = 0.0, []          # 1 VU: 返ってきたら次
+while t &lt; 10:
+    end = serve(t); closed.append(end - t); t = end + 0.010
+free, opened = 0.0, []       # 50 件/秒で到着
+for i in range(500):
+    arrive = i * 0.02
+    end = serve(max(arrive, free)); free = end
+    opened.append(end - arrive)  # 到着予定から計測
+for name, xs in (("closed", closed), ("open", opened)):
+    print(f"{name:6} n={len(xs):3} p50={p(xs,.5):6.0f}ms "
+          f"p99={p(xs,.99):5.0f}ms slow={sum(x&gt;0.1 for x in xs)}")
+EOF
+python3 /tmp/co.py</pre>
+        <p>手元では <code>closed n=402 p50=10ms p99=10ms slow=1</code>、<code>open n=500 p50=10ms p99=1960ms slow=191</code> が出た。同じサーバー・同じ停止なのに、クローズドでは 100ms を超えたサンプルが 1 件しかなく、オープンでは 191 件ある。<code>STALL</code> を <code>(5.0, 5.5)</code> に縮めたり、到着間隔の <code>0.02</code> を変えたりして、p99 がどう動くかも確かめてほしい。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">VU 数を増やせば本番に近づく</span> — VU を増やしても「返ってきたら次」のルールは変わらないので、詰まったときに送信が止まる性質はそのまま残る。必要なのは数ではなく、応答と無関係に到着させる方式だ。</li>
+          <li><span class="wrong">試験中のエラー率が 0% なら遅延も問題ない</span> — クローズドモデルでは遅い時間帯にリクエスト自体が送られないので、エラーも遅延も「起きなかった」のではなく「測られなかった」可能性がある。RPS の落ち込みや <code>dropped_iterations</code> と合わせて読む。</li>
+          <li><span class="wrong">オープンモデルにすれば計測は自動的に正しくなる</span> — <code>maxVUs</code> が足りないと反復は落とされ、落ちた分のレイテンシは記録されない。<code>dropped_iterations</code> が 0 であることを確かめて初めて、予定どおり到着させられたと言える。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>VU（Virtual User）</dt><dd>負荷試験ツールの中で、リクエストを送り応答を待つ処理を繰り返す仮想ユーザー。</dd>
+          <dt>クローズドモデル</dt><dd>前の反復が終わるまで次を始めない負荷の掛け方。同時実行数が固定され、遅くなると送信ペースも落ちる。</dd>
+          <dt>オープンモデル</dt><dd>応答と無関係に、決めた到着率で反復を始める負荷の掛け方。本番の利用者の到着に近い。</dd>
+          <dt>協調的省略（Coordinated Omission）</dt><dd>測定側が測られる側に合わせて送信を控え、遅い時間帯のサンプルを取りこぼす現象。</dd>
+          <dt>dropped_iterations</dt><dd>到着率ベースの k6 executor で、空き VU が無く始められなかった反復の数を数えるカウンタ。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/open-vs-closed/">Open and closed models (Grafana k6)</a> — 同じ 6 秒かかるリクエストで、2 つのモデルの反復数が 10 対 60 に分かれる例が短く読める。</li>
+          <li><a href="https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/dropped-iterations/">Dropped iterations (Grafana k6)</a> — 反復が落ちる原因の切り分けと、閾値で「許容できる落ち率」を決める考え方。</li>
+          <li><a href="https://github.com/giltene/wrk2">giltene/wrk2 README</a> — サーバーを止めた実験で、補正前後の p99 が約 200 倍ずれる実データと、予定時刻から測る補正の説明。</li>
+          <li><a href="https://www.scylladb.com/2021/04/22/on-coordinated-omission/">On Coordinated Omission (ScyllaDB)</a> — DB の負荷試験の文脈で、協調的省略が起きる条件と避け方を図付きで整理している。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>
