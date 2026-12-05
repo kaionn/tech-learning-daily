@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — forEach の中で await と書いたのに、なぜ処理は終わりを待たずに先へ進むのか？</title>
+  <meta name="description" content="async 関数は最初の await で Promise を返して戻り、forEach はそれを捨てる。だから待たずに全件が同時に走り、例外も try で捕まらない。for...of と Promise.all での直し方を解説する。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — forEach の中で await と書いたのに、なぜ処理は終わりを待たずに先へ進むのか？">
+  <meta property="og:description" content="async 関数は最初の await で Promise を返して戻り、forEach はそれを捨てる。だから待たずに全件が同時に走り、例外も try で捕まらない。for...of と Promise.all での直し方を解説する。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-05.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-05 (Sat) — 第 141 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-lang">Lang</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">forEach の中で await と書いたのに、なぜ処理は終わりを待たずに先へ進むのか？</h2>
+      <p class="lead">ユーザー一覧を DB に保存するバッチで、<code>users.forEach(async (u) =&gt; { await save(u); })</code> と書き、直後に「完了」とログを出した。ところがログは保存より先に出て、途中で 1 件失敗したときには <code>try/catch</code> を素通りしてプロセスごと落ちた。<code>await</code> は「終わるまで待つ」構文のはずなのに、なぜ待ってくれないのだろうか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li><code>async</code> 関数は最初の <code>await</code> に達した時点で Promise を返して呼び出し元へ戻る。<code>await</code> が止めるのはその関数の中だけだ。</li>
+          <li><code>forEach</code> はコールバックの戻り値を捨てるため、返ってきた Promise を誰も待たない。結果として全件が同時に走り、例外は <code>try/catch</code> の外へ漏れる。</li>
+          <li>1 件ずつ順に待つなら <code>for...of</code>、同時に走らせて全部を待つなら <code>Promise.all(arr.map(...))</code> に書き換える。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>await が止めるのは「その関数の中」だけ</h3>
+        <p>まず道具を 2 つ定義する。<strong>Promise</strong> は「まだ終わっていない処理の結果を後で受け取るための引換券」にあたるオブジェクトだ。<strong>async 関数</strong>は、呼ぶと必ず Promise を返す関数である。<code>return 42</code> と書いても呼び出し側が受け取るのは「42 で解決される Promise」で、42 そのものではない。</p>
+        <p>async 関数の実行は、最初の <code>await</code> までは普通の関数と同じく同期的に進む。<code>await</code> に達すると、関数は自分の続きを「待っている Promise が解決したら再開する」予約として登録し、Promise を返して呼び出し元へ制御を戻す。MDN の説明では、await は関数の進行を中断し、制御を呼び出し元へ明け渡す（yield する）。</p>
+        <p>つまり <code>await</code> は「プログラム全体を止める」命令ではない。止まるのは <code>await</code> を書いた async 関数の残りの部分だけで、その関数を呼んだ側は Promise を受け取ってすぐ次の行へ進む。呼んだ側も待ちたければ、呼んだ側が自分でその Promise を <code>await</code> する必要がある。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>forEach は受け取った引換券をそのまま捨てる</h3>
+        <p><code>forEach</code> の中身は、概念的には「配列の要素ごとに <code>callback(要素, 添字, 配列)</code> を呼ぶ for ループ」である。MDN はコールバックの戻り値について「捨てられる（discarded）」と明記し、<code>forEach</code> 自身の戻り値も常に <code>undefined</code> だとしている。</p>
+        <p>ここに async 関数を渡すと何が起きるかは、前のセクションから導ける。各要素で呼ばれた async コールバックは、<code>await save(u)</code> に達した瞬間に Promise を返して戻ってくる。<code>forEach</code> はその Promise を見もせずに次の要素へ進み、全要素ぶん呼び終えたら <code>undefined</code> を返す。外側の関数にとって <code>forEach</code> は「一瞬で終わった同期処理」でしかない。</p>
+<pre class="diagram">外側の関数     forEach      callback×3
+    │            │             │
+    │──forEach──▶│             │
+    │            │──cb(u1)────▶│ save開始
+    │            │◀─Promise────│ (捨てる)
+    │            │──cb(u2)────▶│ save開始
+    │            │◀─Promise────│ (捨てる)
+    │            │──cb(u3)────▶│ save開始
+    │            │◀─Promise────│ (捨てる)
+    │◀─undefined─│             │
+  log("完了")                   │
+    │               ...後で 3 件の save が
+    │               それぞれ終わる</pre>
+        <p>MDN 自身も <code>forEach</code> の解説で「<code>forEach()</code> は同期関数を想定しており、Promise を待たない」と注意書きを置き、評価値 <code>[5, 4, 5]</code> を async コールバックで足し上げると合計が 14 ではなく 0 と表示される例を載せている。<code>console.log(sum)</code> が実行された時点では、どの加算もまだ再開していないからだ。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>店長（外側の関数）が配膳係（<code>forEach</code>）に「この 3 卓に料理を出して」と頼む。配膳係は厨房に 3 つ注文を入れ、そのたびに渡される整理券（Promise）をゴミ箱へ捨て、「全部頼みました」と店長に報告する。店長は「料理が出た」と受け取って閉店作業を始める。厨房で 1 皿焦がしても、整理券を持っている人がいないので誰にも連絡が行かない。待ちたいなら、整理券を捨てない人を間に立てるしかない。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>「待たない」だけでは済まない 2 つの副作用</h3>
+        <p><code>forEach</code> という名前からは、1 件ずつ順番に処理されるように思える。しかし実際は逆で、全件の <code>save</code> がほぼ同時に走り出す。各コールバックは最初の <code>await</code> までを同期的に実行し、そこで I/O を開始してから戻るため、ループが回り切った時点で全件の I/O が並行して進行中になる。1 万件の配列なら 1 万本のクエリが一斉に発行され、コネクションプールの待ち行列や相手 API のレート制限に一度にぶつかる。終わる順番も配列順ではなく、速く返ったものから先になる。</p>
+        <p>もう一つは例外の行き先である。async 関数の中で投げられた例外は呼び出し元へ <code>throw</code> されず、返した Promise が「失敗（rejected）」状態になるという形で表現される。<code>forEach</code> の周りを <code>try/catch</code> で囲んでも、<code>forEach</code> 自体は正常に <code>undefined</code> を返して終わっているので何も捕まらない。捨てられた Promise の失敗は、誰にも処理されない <strong>unhandled rejection</strong> になる。</p>
+        <p>Node.js ではこの扱いを <code>--unhandled-rejections</code> フラグで選べる。v15.0.0 以降のデフォルトは <code>throw</code> で、<code>process.on('unhandledRejection')</code> のハンドラが登録されていなければ、未捕捉例外としてプロセスを終了させる。v15 より前のデフォルトは警告を出すだけだったため、古い Node で「ログに警告が出るだけ」だったコードが、Node を上げた途端にクラッシュするようになる。</p>
+<pre class="code"># 失敗を警告だけにして走り続ける（原因の隠蔽になるので恒常運用は非推奨）
+node --unhandled-rejections=warn app.js
+# unhandledRejection ハンドラより先に未捕捉例外として扱う
+node --unhandled-rejections=strict app.js</pre>
+        <p>フラグで警告に落とすと、プロセスは生き延びるが保存に失敗したデータは黙って欠ける。直すべきは Promise を捨てている側のコードである。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>書き換えは「順に待つ」か「同時に走らせて全部待つ」か</h3>
+        <p>1 件ずつ順に処理したいなら <code>for...of</code> を使う。<code>for...of</code> はコールバックを挟まない普通のループなので、ループ本体の <code>await</code> は外側の async 関数そのものを止める。前の <code>save</code> が終わるまで次へ進まず、失敗すれば外側の <code>try/catch</code> で捕まる。所要時間は各処理の合計になる。</p>
+<pre class="code">for (const u of users) {
+  await save(u);   // 外側の関数がここで止まる
+}
+console.log("完了"); // 全件の保存後に出る</pre>
+        <p>互いに独立した処理を同時に走らせたいなら、<code>map</code> で Promise の配列を作り <code>Promise.all</code> で待つ。<code>map</code> はコールバックの戻り値を捨てずに配列へ集めるので、引換券が手元に残る。所要時間はおおむね一番遅い 1 件ぶんになり、結果の配列は完了順ではなく渡した順に並ぶ。</p>
+<pre class="code">await Promise.all(users.map((u) =&gt; save(u)));
+// 1 件でも失敗すると最初の失敗で即 reject
+
+// 失敗も含めて全件の結果が欲しいなら:
+const results = await Promise.allSettled(users.map(save));</pre>
+        <p><code>Promise.all</code> には 2 つの注意点がある。1 件が失敗すると即座に reject するが、MDN が明記しているとおり残りの処理はキャンセルされず裏で走り続ける。また <code>Promise.all</code> は処理を「始める」関数ではなく、<code>map</code> を呼んだ時点で全件が始まっている。同時実行数を抑えたいなら、配列を数十件ずつに区切り、区切りごとに <code>Promise.all</code> を <code>await</code> するといった形で上限を作る。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>典型は、テストでは件数が少なく問題が見えず、本番データでコネクション枯渇や「完了ログの後にエラーが出る」現象として現れるケースだ。テストコードでも、<code>forEach</code> 内の <code>await expect(...)</code> はテスト関数が終わった後に評価されるため、失敗しているはずのテストが通ってしまうことがある。TypeScript なら typescript-eslint の <code>@typescript-eslint/no-misused-promises</code> が <code>forEach(async ...)</code> を検出する。このルールは型情報を必要とし、<code>recommended-type-checked</code> 設定で有効になる。検出しているのはオプション <code>checksVoidReturn</code>（デフォルト <code>true</code>）で、「戻り値が <code>void</code> 型の場所に Promise を返す関数を渡している」ことを警告する。<code>forEach</code> のコールバックは戻り値 <code>void</code> の型で宣言されているので引っかかる。これを <code>false</code> にすると検出されなくなるため、無効化は個別箇所に限るのが安全だ。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>同じ 3 件の「待ち時間 300ms / 100ms / 200ms の処理」を <code>forEach</code>・<code>for...of</code>・<code>Promise.all</code> で回し、終わる順番と所要時間、例外の扱いを比べる。Node.js がインストールされていれば動く（ES モジュールのトップレベル <code>await</code> を使うので拡張子は <code>.mjs</code>）。</p>
+<pre class="code">mkdir -p /tmp/fe &amp;&amp; cat &gt; /tmp/fe/fe.mjs &lt;&lt;'EOF'
+const sleep = (ms) =&gt; new Promise((r) =&gt; setTimeout(r, ms));
+const work = async (ms) =&gt; { await sleep(ms); console.log(`  done ${ms}`); };
+const items = [300, 100, 200];
+
+let t = Date.now();
+console.log('[forEach]');
+items.forEach(async (ms) =&gt; { await work(ms); });
+console.log(`  forEach returned: ${Date.now() - t}ms`);
+await sleep(400);
+
+t = Date.now();
+console.log('[for...of]');
+for (const ms of items) { await work(ms); }
+console.log(`  finished: ${Date.now() - t}ms`);
+
+t = Date.now();
+console.log('[Promise.all]');
+await Promise.all(items.map(work));
+console.log(`  finished: ${Date.now() - t}ms`);
+
+try {
+  items.forEach(async () =&gt; { throw new Error('boom'); });
+  console.log('[try] no error caught');
+} catch (e) {
+  console.log('[try] caught', e.message);
+}
+EOF
+node /tmp/fe/fe.mjs; echo "exit=$?"</pre>
+        <p><code>forEach</code> は数 ms で戻り、その後に <code>done 100 → 200 → 300</code> と短い順に完了する（全件が同時に走った証拠）。<code>for...of</code> は配列順に <code>300 → 100 → 200</code> と完了して約 600ms、<code>Promise.all</code> は約 300ms で終わる。最後のブロックでは <code>catch</code> に入らず <code>[try] no error caught</code> と出たあと、<code>Error: boom</code> でプロセスが落ちて <code>exit=1</code> になる（v15 以降の Node の場合）。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong"><code>await</code> を書けば、その行でプログラム全体が止まる</span> — 止まるのは <code>await</code> を含む async 関数の残りだけで、呼び出し元は Promise を受け取って先へ進む。呼び出し元も待つには、その Promise を受け取って自分で <code>await</code> する必要がある。</li>
+          <li><span class="wrong"><code>forEach(async ...)</code> は遅いが、1 件ずつ順番には処理される</span> — 実際は全件がほぼ同時に始まり、完了順もばらばらになる。順番に処理したいなら <code>for...of</code> が要る。</li>
+          <li><span class="wrong"><code>Promise.all</code> が reject したら残りの処理も止まる</span> — 止まるのは待つことだけで、始まった処理は裏で最後まで走る。途中で止めたいなら、処理側に中断の仕組み（<code>AbortController</code> など）を渡す必要がある。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>Promise</dt><dd>まだ終わっていない非同期処理の結果（成功値または失敗理由）を後から受け取るためのオブジェクト。</dd>
+          <dt>async 関数</dt><dd>呼ぶと必ず Promise を返す関数。最初の await までは同期的に実行され、そこで呼び出し元へ制御を戻す。</dd>
+          <dt>await</dt><dd>Promise が解決するまで、それを書いた async 関数の残りの実行を中断する式。</dd>
+          <dt>unhandled rejection</dt><dd>失敗した Promise を誰も catch していない状態。Node.js v15 以降はデフォルトでプロセス終了につながる。</dd>
+          <dt>Promise.all</dt><dd>Promise の配列がすべて成功するのを待ち、渡した順に結果を並べて返す。1 件でも失敗すると即座に reject する。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/forEach">Array.prototype.forEach() - MDN</a> — 「forEach は Promise を待たない」の注意書きと、合計が 0 になる実例が載っている。</li>
+          <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/async_function">async function - MDN</a> — 最初の await まで同期実行され、そこで呼び出し元へ制御を戻す流れを段階的に追える。</li>
+          <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/all">Promise.all() - MDN</a> — fail-fast の挙動と、reject 後も他の処理がキャンセルされない点を確認できる。</li>
+          <li><a href="https://typescript-eslint.io/rules/no-misused-promises/">no-misused-promises - typescript-eslint</a> — forEach(async ...) を機械的に検出するルールの設定と、for...of への修正例。</li>
+          <li><a href="https://nodejs.org/api/cli.html#--unhandled-rejectionsmode">--unhandled-rejections=mode - Node.js CLI</a> — 各モードの挙動と、v15.0.0 でデフォルトが throw に変わった経緯。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>

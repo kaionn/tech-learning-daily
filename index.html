@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tech Learning Daily — 負荷試験の p99 は 10ms だったのに、なぜ本番では同じ負荷で数秒待たされるのか？</title>
-  <meta name="description" content="「返ってきたら次を送る」負荷試験はサーバーが詰まると送信も止め、遅い時間帯をほとんど記録しない。この協調的省略の仕組みと、到着率で負荷をかける k6 の設定を解説する。">
+  <title>Tech Learning Daily — forEach の中で await と書いたのに、なぜ処理は終わりを待たずに先へ進むのか？</title>
+  <meta name="description" content="async 関数は最初の await で Promise を返して戻り、forEach はそれを捨てる。だから待たずに全件が同時に走り、例外も try で捕まらない。for...of と Promise.all での直し方を解説する。">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Tech Learning Daily">
-  <meta property="og:title" content="Tech Learning Daily — 負荷試験の p99 は 10ms だったのに、なぜ本番では同じ負荷で数秒待たされるのか？">
-  <meta property="og:description" content="「返ってきたら次を送る」負荷試験はサーバーが詰まると送信も止め、遅い時間帯をほとんど記録しない。この協調的省略の仕組みと、到着率で負荷をかける k6 の設定を解説する。">
+  <meta property="og:title" content="Tech Learning Daily — forEach の中で await と書いたのに、なぜ処理は終わりを待たずに先へ進むのか？">
+  <meta property="og:description" content="async 関数は最初の await で Promise を返して戻り、forEach はそれを捨てる。だから待たずに全件が同時に走り、例外も try で捕まらない。for...of と Promise.all での直し方を解説する。">
   <meta property="og:url" content="https://tech-learn.kaion-lab.com/">
   <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -22,146 +22,156 @@
   <div class="container">
     <header>
       <h1>Tech Learning Daily</h1>
-      <div class="date">2026-12-04 (Fri) — 第 140 号</div>
+      <div class="date">2026-12-05 (Sat) — 第 141 号</div>
       <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
     </header>
 
     <article class="article">
       <div class="meta-bar">
-        <span class="tag tag-perf">Perf</span>
+        <span class="tag tag-lang">Lang</span>
         <span class="difficulty">🌿 基礎</span>
         <span class="read-time">⏱ 約 7 分</span>
       </div>
-      <h2 class="article-title">負荷試験の p99 は 10ms だったのに、なぜ本番では同じ負荷で数秒待たされるのか？</h2>
-      <p class="lead">リリース前に k6 で 50 人ぶんの負荷をかけ、p99 が 10ms 台で収まるのを確かめた。ところが本番では、DB が数秒詰まった瞬間に「画面が固まった」という問い合わせが何十件も届いた。試験中にも同じような詰まりは起きていたはずなのに、なぜ数字にはほとんど表れなかったのだろうか。</p>
+      <h2 class="article-title">forEach の中で await と書いたのに、なぜ処理は終わりを待たずに先へ進むのか？</h2>
+      <p class="lead">ユーザー一覧を DB に保存するバッチで、<code>users.forEach(async (u) =&gt; { await save(u); })</code> と書き、直後に「完了」とログを出した。ところがログは保存より先に出て、途中で 1 件失敗したときには <code>try/catch</code> を素通りしてプロセスごと落ちた。<code>await</code> は「終わるまで待つ」構文のはずなのに、なぜ待ってくれないのだろうか。</p>
 
       <div class="tldr">
         <div class="box-title">🎯 3 行まとめ</div>
         <ul>
-          <li>「返ってきたら次を送る」負荷試験（クローズドモデル）は、サーバーが詰まると送信も止まるので、遅い時間帯のサンプルをほとんど集めない。</li>
-          <li>この「測定側が測られる側に合わせて黙る」現象を協調的省略（coordinated omission）と呼び、p99 などの高パーセンタイルを実際より何桁も良く見せることがある。</li>
-          <li>本番のユーザーはサーバーの都合と無関係に到着するので、k6 では <code>constant-arrival-rate</code> などの到着率ベースの executor で再現し、<code>dropped_iterations</code> も見る。</li>
+          <li><code>async</code> 関数は最初の <code>await</code> に達した時点で Promise を返して呼び出し元へ戻る。<code>await</code> が止めるのはその関数の中だけだ。</li>
+          <li><code>forEach</code> はコールバックの戻り値を捨てるため、返ってきた Promise を誰も待たない。結果として全件が同時に走り、例外は <code>try/catch</code> の外へ漏れる。</li>
+          <li>1 件ずつ順に待つなら <code>for...of</code>、同時に走らせて全部を待つなら <code>Promise.all(arr.map(...))</code> に書き換える。</li>
         </ul>
       </div>
 
       <section class="body-section">
-        <h3>負荷の掛け方は 2 種類ある</h3>
-        <p>負荷試験ツールの多くは、<strong>VU</strong>（Virtual User: リクエストを送っては応答を待つ処理を繰り返す仮想ユーザー）を何人並べるかで負荷を表す。k6 の <code>constant-vus</code> executor（executor: 負荷の掛け方を決める k6 の部品）はその代表だ。1 人の VU は、前のリクエストの応答が返るまで次を送らない。</p>
-        <p>k6 のドキュメントはこの方式を<strong>クローズドモデル</strong>と呼び、「次の反復は前の反復が終わるまで始まらない」と説明している。対になるのが<strong>オープンモデル</strong>で、こちらは応答を待たずに、決めた到着率（1 秒あたり何件の反復を始めるか）でリクエストを送り込む。</p>
-        <p>どちらでも「1 秒に 50 件程度」の負荷は作れるので、平常時の数字はほぼ同じになる。違いが出るのは、サーバーが遅くなった瞬間だ。</p>
+        <h3>await が止めるのは「その関数の中」だけ</h3>
+        <p>まず道具を 2 つ定義する。<strong>Promise</strong> は「まだ終わっていない処理の結果を後で受け取るための引換券」にあたるオブジェクトだ。<strong>async 関数</strong>は、呼ぶと必ず Promise を返す関数である。<code>return 42</code> と書いても呼び出し側が受け取るのは「42 で解決される Promise」で、42 そのものではない。</p>
+        <p>async 関数の実行は、最初の <code>await</code> までは普通の関数と同じく同期的に進む。<code>await</code> に達すると、関数は自分の続きを「待っている Promise が解決したら再開する」予約として登録し、Promise を返して呼び出し元へ制御を戻す。MDN の説明では、await は関数の進行を中断し、制御を呼び出し元へ明け渡す（yield する）。</p>
+        <p>つまり <code>await</code> は「プログラム全体を止める」命令ではない。止まるのは <code>await</code> を書いた async 関数の残りの部分だけで、その関数を呼んだ側は Promise を受け取ってすぐ次の行へ進む。呼んだ側も待ちたければ、呼んだ側が自分でその Promise を <code>await</code> する必要がある。</p>
       </section>
 
       <section class="body-section">
-        <h3>サーバーが詰まると、クローズドモデルは送るのをやめる</h3>
-        <p>クローズドモデルでは同時に処理中のリクエスト数が VU 数で固定される。過去記事で扱ったリトルの法則（同時実行数 ≒ スループット × レイテンシ）に当てはめると、同時実行数が固定のままレイテンシが 100 倍になれば、スループットは 1/100 に落ちるしかない。つまりサーバーが遅くなるほど、試験ツールは自動的に送信ペースを落とす。</p>
-        <p>具体的に、10ms で応答するサーバーが 2 秒間だけ完全に止まった場面を考える。1 VU のクローズドモデルなら、止まった瞬間に送った 1 件が 2 秒待たされ、その間は次の 1 件が送られない。結果として「2 秒の停止」は「遅いサンプル 1 件」としてしか記録されない。数百件のうちの 1 件なので、p99 にはまず届かない。</p>
-        <pre class="diagram">サーバーが 5〜7 秒目に 2 秒止まる
-（▼ = 1 件の送信）
-
-■ クローズド（1 VU：返ってきたら次）
- 5s まで  ▼▼▼▼▼▼▼▼
- 停止中   ▼ ……… 2 秒待って返る
- 7s 以降  ▼▼▼▼▼▼▼▼
- ▶ 遅い記録は 1 件だけ
-
-■ オープン（50 件/秒で到着し続ける）
- 5s まで  ▼▼▼▼▼▼▼▼
- 停止中   ▼▼▼▼▼▼▼▼ ─▶ 約 100 件が列に
- 7s 以降  ▼▼▼▼▼▼▼▼ ─▶ 列が捌けるまで遅い
- ▶ 遅い記録は 190 件以上</pre>
-        <p>本番のユーザーは、他人のリクエストが詰まっているかどうかを知らない。停止中の 2 秒間にも 1 秒 50 人のペースで到着し、全員が列に並ぶ。さらに停止明けには溜まった列を先に捌く必要があるので、停止後に来た人まで待たされる。p99 の 10ms は「試験ツールが黙っていた 2 秒間」を数えなかった結果であり、サーバーが速かった証拠ではない。</p>
+        <h3>forEach は受け取った引換券をそのまま捨てる</h3>
+        <p><code>forEach</code> の中身は、概念的には「配列の要素ごとに <code>callback(要素, 添字, 配列)</code> を呼ぶ for ループ」である。MDN はコールバックの戻り値について「捨てられる（discarded）」と明記し、<code>forEach</code> 自身の戻り値も常に <code>undefined</code> だとしている。</p>
+        <p>ここに async 関数を渡すと何が起きるかは、前のセクションから導ける。各要素で呼ばれた async コールバックは、<code>await save(u)</code> に達した瞬間に Promise を返して戻ってくる。<code>forEach</code> はその Promise を見もせずに次の要素へ進み、全要素ぶん呼び終えたら <code>undefined</code> を返す。外側の関数にとって <code>forEach</code> は「一瞬で終わった同期処理」でしかない。</p>
+<pre class="diagram">外側の関数     forEach      callback×3
+    │            │             │
+    │──forEach──▶│             │
+    │            │──cb(u1)────▶│ save開始
+    │            │◀─Promise────│ (捨てる)
+    │            │──cb(u2)────▶│ save開始
+    │            │◀─Promise────│ (捨てる)
+    │            │──cb(u3)────▶│ save開始
+    │            │◀─Promise────│ (捨てる)
+    │◀─undefined─│             │
+  log("完了")                   │
+    │               ...後で 3 件の save が
+    │               それぞれ終わる</pre>
+        <p>MDN 自身も <code>forEach</code> の解説で「<code>forEach()</code> は同期関数を想定しており、Promise を待たない」と注意書きを置き、評価値 <code>[5, 4, 5]</code> を async コールバックで足し上げると合計が 14 ではなく 0 と表示される例を載せている。<code>console.log(sum)</code> が実行された時点では、どの加算もまだ再開していないからだ。</p>
       </section>
 
       <div class="analogy">
         <div class="box-title">🍱 たとえるなら</div>
-        <p>ラーメン屋の待ち時間を、店の前に立つ調査員 1 人で測る。調査員は「食べ終わったら次の 1 杯を注文する」ルールで動く。厨房が 20 分止まっても、調査員の記録は「1 杯だけ 20 分かかった」になる。ところが実際の通りでは、その 20 分の間にも客が次々にやって来て行列を作っている。調査員は行列の最後尾に並ばないので、行列そのものを一度も見ていない。</p>
+        <p>店長（外側の関数）が配膳係（<code>forEach</code>）に「この 3 卓に料理を出して」と頼む。配膳係は厨房に 3 つ注文を入れ、そのたびに渡される整理券（Promise）をゴミ箱へ捨て、「全部頼みました」と店長に報告する。店長は「料理が出た」と受け取って閉店作業を始める。厨房で 1 皿焦がしても、整理券を持っている人がいないので誰にも連絡が行かない。待ちたいなら、整理券を捨てない人を間に立てるしかない。</p>
       </div>
 
       <section class="body-section">
-        <h3>名前のついた計測の罠：協調的省略</h3>
-        <p>この現象は Gil Tene が<strong>協調的省略</strong>（Coordinated Omission: 測定側が測られる側に合わせて送信を控え、遅い時間帯の測定を取りこぼすこと）と名付けた。k6 のドキュメントも、遅い応答が到着率を下げてしまうクローズドモデルの欠点をこの名前で紹介している。</p>
-        <p>影響は誤差の範囲に収まらない。Tene の負荷試験ツール wrk2 の README には、サーバープロセスを約 1.4 秒止めた実験が載っている。補正しない計測の p99 は 6.04ms、本来送るはずだった時刻から測る補正済みの p99 は 1.27 秒で、約 200 倍の差がついた。止まった時間は試験全体のごく一部でも、高パーセンタイルは丸ごと書き換わる。</p>
-        <p>wrk2 がやっている補正は「レイテンシを実際に送った時刻ではなく、送るはずだった時刻から測る」ことだ。一定レートで送る予定表があるからこそ、「本来ならこの時刻にユーザーが来ていた」と言える。到着率を決めない限り、ツールは失われたサンプルの数も時刻も知りようがない。</p>
+        <h3>「待たない」だけでは済まない 2 つの副作用</h3>
+        <p><code>forEach</code> という名前からは、1 件ずつ順番に処理されるように思える。しかし実際は逆で、全件の <code>save</code> がほぼ同時に走り出す。各コールバックは最初の <code>await</code> までを同期的に実行し、そこで I/O を開始してから戻るため、ループが回り切った時点で全件の I/O が並行して進行中になる。1 万件の配列なら 1 万本のクエリが一斉に発行され、コネクションプールの待ち行列や相手 API のレート制限に一度にぶつかる。終わる順番も配列順ではなく、速く返ったものから先になる。</p>
+        <p>もう一つは例外の行き先である。async 関数の中で投げられた例外は呼び出し元へ <code>throw</code> されず、返した Promise が「失敗（rejected）」状態になるという形で表現される。<code>forEach</code> の周りを <code>try/catch</code> で囲んでも、<code>forEach</code> 自体は正常に <code>undefined</code> を返して終わっているので何も捕まらない。捨てられた Promise の失敗は、誰にも処理されない <strong>unhandled rejection</strong> になる。</p>
+        <p>Node.js ではこの扱いを <code>--unhandled-rejections</code> フラグで選べる。v15.0.0 以降のデフォルトは <code>throw</code> で、<code>process.on('unhandledRejection')</code> のハンドラが登録されていなければ、未捕捉例外としてプロセスを終了させる。v15 より前のデフォルトは警告を出すだけだったため、古い Node で「ログに警告が出るだけ」だったコードが、Node を上げた途端にクラッシュするようになる。</p>
+<pre class="code"># 失敗を警告だけにして走り続ける（原因の隠蔽になるので恒常運用は非推奨）
+node --unhandled-rejections=warn app.js
+# unhandledRejection ハンドラより先に未捕捉例外として扱う
+node --unhandled-rejections=strict app.js</pre>
+        <p>フラグで警告に落とすと、プロセスは生き延びるが保存に失敗したデータは黙って欠ける。直すべきは Promise を捨てている側のコードである。</p>
       </section>
 
       <section class="body-section">
-        <h3>k6 で「到着し続けるユーザー」を再現する</h3>
-        <p>k6 では <code>constant-arrival-rate</code>（一定の到着率）または <code>ramping-arrival-rate</code>（到着率を段階的に変える）を使うとオープンモデルになる。最小構成は次のとおりだ。</p>
-        <pre class="code">export const options = {
-  scenarios: {
-    checkout: {
-      executor: 'constant-arrival-rate',
-      rate: 50,            // timeUnit あたりに始める反復数
-      timeUnit: '1s',      // 省略時も '1s'
-      duration: '5m',
-      preAllocatedVUs: 50, // 開始前に用意する VU
-      maxVUs: 500,         // 省略時は preAllocatedVUs と同じ
-    },
-  },
-  thresholds: { dropped_iterations: ['count&lt;1'] },
-};</pre>
-        <p>ここで VU は「客」ではなく「到着した客を担当する店員」に変わる。応答が遅くなると担当中の VU が戻ってこないので、k6 は <code>maxVUs</code> まで VU を追加して到着率を守ろうとする。<code>maxVUs</code> を省略すると <code>preAllocatedVUs</code> と同じ値になり、追加の余地が無い。その状態でサーバーが詰まると空いた VU が尽き、始められなかった反復は <code>dropped_iterations</code> というカウンタに積まれる。</p>
-        <p>k6 のドキュメントによれば、<code>dropped_iterations</code> が試験の冒頭で出るなら単に VU の割り当て不足で、途中から出るならサーバー側の性能劣化を示している可能性がある。つまりこのカウンタは「試験ツールがまた黙り始めた」ことを知らせる警報だ。上の例のように閾値を置いておけば、黙った分を見落としたまま試験が緑で終わる事態を防げる。</p>
+        <h3>書き換えは「順に待つ」か「同時に走らせて全部待つ」か</h3>
+        <p>1 件ずつ順に処理したいなら <code>for...of</code> を使う。<code>for...of</code> はコールバックを挟まない普通のループなので、ループ本体の <code>await</code> は外側の async 関数そのものを止める。前の <code>save</code> が終わるまで次へ進まず、失敗すれば外側の <code>try/catch</code> で捕まる。所要時間は各処理の合計になる。</p>
+<pre class="code">for (const u of users) {
+  await save(u);   // 外側の関数がここで止まる
+}
+console.log("完了"); // 全件の保存後に出る</pre>
+        <p>互いに独立した処理を同時に走らせたいなら、<code>map</code> で Promise の配列を作り <code>Promise.all</code> で待つ。<code>map</code> はコールバックの戻り値を捨てずに配列へ集めるので、引換券が手元に残る。所要時間はおおむね一番遅い 1 件ぶんになり、結果の配列は完了順ではなく渡した順に並ぶ。</p>
+<pre class="code">await Promise.all(users.map((u) =&gt; save(u)));
+// 1 件でも失敗すると最初の失敗で即 reject
+
+// 失敗も含めて全件の結果が欲しいなら:
+const results = await Promise.allSettled(users.map(save));</pre>
+        <p><code>Promise.all</code> には 2 つの注意点がある。1 件が失敗すると即座に reject するが、MDN が明記しているとおり残りの処理はキャンセルされず裏で走り続ける。また <code>Promise.all</code> は処理を「始める」関数ではなく、<code>map</code> を呼んだ時点で全件が始まっている。同時実行数を抑えたいなら、配列を数十件ずつに区切り、区切りごとに <code>Promise.all</code> を <code>await</code> するといった形で上限を作る。</p>
       </section>
 
       <div class="practical">
         <div class="box-title">💼 実務でどう出会うか</div>
-        <p>「VU 50 で p99 OK」という試験結果をもとにリリース判定をする場面で、最初に疑うべき箇所だ。試験レポートに RPS のグラフがあれば、レイテンシが跳ねた時間帯に RPS が落ち込んでいないかを見る。落ち込んでいれば、その時間帯の遅延は記録から抜けている。外部から叩かれる API や EC サイトのように、利用者が互いの待ち具合を知らずに到着するサービスは、到着率ベースで試すほうが本番に近い。逆に、ワーカーが一定数でキューを順に処理するバッチのように、本当に「終わったら次」で動く系はクローズドモデルが実態に合う。</p>
+        <p>典型は、テストでは件数が少なく問題が見えず、本番データでコネクション枯渇や「完了ログの後にエラーが出る」現象として現れるケースだ。テストコードでも、<code>forEach</code> 内の <code>await expect(...)</code> はテスト関数が終わった後に評価されるため、失敗しているはずのテストが通ってしまうことがある。TypeScript なら typescript-eslint の <code>@typescript-eslint/no-misused-promises</code> が <code>forEach(async ...)</code> を検出する。このルールは型情報を必要とし、<code>recommended-type-checked</code> 設定で有効になる。検出しているのはオプション <code>checksVoidReturn</code>（デフォルト <code>true</code>）で、「戻り値が <code>void</code> 型の場所に Promise を返す関数を渡している」ことを警告する。<code>forEach</code> のコールバックは戻り値 <code>void</code> の型で宣言されているので引っかかる。これを <code>false</code> にすると検出されなくなるため、無効化は個別箇所に限るのが安全だ。</p>
       </div>
 
       <div class="hands-on">
         <div class="box-title">⌨️ 手を動かす（5 分）</div>
-        <p>10ms で応答するサーバーが 5〜7 秒目に止まる状況を、2 つのモデルで「測る」シミュレーションだ。Python 3 だけで動き、外部ライブラリは要らない。</p>
-        <pre class="code">cat &gt; /tmp/co.py &lt;&lt;'EOF'
-SVC, STALL = 0.010, (5.0, 7.0)
-def serve(t):
-    if STALL[0] &lt;= t &lt; STALL[1]: t = STALL[1]
-    return t + SVC
-def p(xs, q):
-    xs = sorted(xs); return xs[int(len(xs) * q) - 1] * 1000
-t, closed = 0.0, []          # 1 VU: 返ってきたら次
-while t &lt; 10:
-    end = serve(t); closed.append(end - t); t = end + 0.010
-free, opened = 0.0, []       # 50 件/秒で到着
-for i in range(500):
-    arrive = i * 0.02
-    end = serve(max(arrive, free)); free = end
-    opened.append(end - arrive)  # 到着予定から計測
-for name, xs in (("closed", closed), ("open", opened)):
-    print(f"{name:6} n={len(xs):3} p50={p(xs,.5):6.0f}ms "
-          f"p99={p(xs,.99):5.0f}ms slow={sum(x&gt;0.1 for x in xs)}")
+        <p>同じ 3 件の「待ち時間 300ms / 100ms / 200ms の処理」を <code>forEach</code>・<code>for...of</code>・<code>Promise.all</code> で回し、終わる順番と所要時間、例外の扱いを比べる。Node.js がインストールされていれば動く（ES モジュールのトップレベル <code>await</code> を使うので拡張子は <code>.mjs</code>）。</p>
+<pre class="code">mkdir -p /tmp/fe &amp;&amp; cat &gt; /tmp/fe/fe.mjs &lt;&lt;'EOF'
+const sleep = (ms) =&gt; new Promise((r) =&gt; setTimeout(r, ms));
+const work = async (ms) =&gt; { await sleep(ms); console.log(`  done ${ms}`); };
+const items = [300, 100, 200];
+
+let t = Date.now();
+console.log('[forEach]');
+items.forEach(async (ms) =&gt; { await work(ms); });
+console.log(`  forEach returned: ${Date.now() - t}ms`);
+await sleep(400);
+
+t = Date.now();
+console.log('[for...of]');
+for (const ms of items) { await work(ms); }
+console.log(`  finished: ${Date.now() - t}ms`);
+
+t = Date.now();
+console.log('[Promise.all]');
+await Promise.all(items.map(work));
+console.log(`  finished: ${Date.now() - t}ms`);
+
+try {
+  items.forEach(async () =&gt; { throw new Error('boom'); });
+  console.log('[try] no error caught');
+} catch (e) {
+  console.log('[try] caught', e.message);
+}
 EOF
-python3 /tmp/co.py</pre>
-        <p>手元では <code>closed n=402 p50=10ms p99=10ms slow=1</code>、<code>open n=500 p50=10ms p99=1960ms slow=191</code> が出た。同じサーバー・同じ停止なのに、クローズドでは 100ms を超えたサンプルが 1 件しかなく、オープンでは 191 件ある。<code>STALL</code> を <code>(5.0, 5.5)</code> に縮めたり、到着間隔の <code>0.02</code> を変えたりして、p99 がどう動くかも確かめてほしい。</p>
+node /tmp/fe/fe.mjs; echo "exit=$?"</pre>
+        <p><code>forEach</code> は数 ms で戻り、その後に <code>done 100 → 200 → 300</code> と短い順に完了する（全件が同時に走った証拠）。<code>for...of</code> は配列順に <code>300 → 100 → 200</code> と完了して約 600ms、<code>Promise.all</code> は約 300ms で終わる。最後のブロックでは <code>catch</code> に入らず <code>[try] no error caught</code> と出たあと、<code>Error: boom</code> でプロセスが落ちて <code>exit=1</code> になる（v15 以降の Node の場合）。</p>
       </div>
 
       <div class="misconceptions">
         <div class="box-title">🙅 よくある誤解</div>
         <ul>
-          <li><span class="wrong">VU 数を増やせば本番に近づく</span> — VU を増やしても「返ってきたら次」のルールは変わらないので、詰まったときに送信が止まる性質はそのまま残る。必要なのは数ではなく、応答と無関係に到着させる方式だ。</li>
-          <li><span class="wrong">試験中のエラー率が 0% なら遅延も問題ない</span> — クローズドモデルでは遅い時間帯にリクエスト自体が送られないので、エラーも遅延も「起きなかった」のではなく「測られなかった」可能性がある。RPS の落ち込みや <code>dropped_iterations</code> と合わせて読む。</li>
-          <li><span class="wrong">オープンモデルにすれば計測は自動的に正しくなる</span> — <code>maxVUs</code> が足りないと反復は落とされ、落ちた分のレイテンシは記録されない。<code>dropped_iterations</code> が 0 であることを確かめて初めて、予定どおり到着させられたと言える。</li>
+          <li><span class="wrong"><code>await</code> を書けば、その行でプログラム全体が止まる</span> — 止まるのは <code>await</code> を含む async 関数の残りだけで、呼び出し元は Promise を受け取って先へ進む。呼び出し元も待つには、その Promise を受け取って自分で <code>await</code> する必要がある。</li>
+          <li><span class="wrong"><code>forEach(async ...)</code> は遅いが、1 件ずつ順番には処理される</span> — 実際は全件がほぼ同時に始まり、完了順もばらばらになる。順番に処理したいなら <code>for...of</code> が要る。</li>
+          <li><span class="wrong"><code>Promise.all</code> が reject したら残りの処理も止まる</span> — 止まるのは待つことだけで、始まった処理は裏で最後まで走る。途中で止めたいなら、処理側に中断の仕組み（<code>AbortController</code> など）を渡す必要がある。</li>
         </ul>
       </div>
 
       <div class="glossary">
         <div class="box-title">📖 用語ミニ辞典</div>
         <dl>
-          <dt>VU（Virtual User）</dt><dd>負荷試験ツールの中で、リクエストを送り応答を待つ処理を繰り返す仮想ユーザー。</dd>
-          <dt>クローズドモデル</dt><dd>前の反復が終わるまで次を始めない負荷の掛け方。同時実行数が固定され、遅くなると送信ペースも落ちる。</dd>
-          <dt>オープンモデル</dt><dd>応答と無関係に、決めた到着率で反復を始める負荷の掛け方。本番の利用者の到着に近い。</dd>
-          <dt>協調的省略（Coordinated Omission）</dt><dd>測定側が測られる側に合わせて送信を控え、遅い時間帯のサンプルを取りこぼす現象。</dd>
-          <dt>dropped_iterations</dt><dd>到着率ベースの k6 executor で、空き VU が無く始められなかった反復の数を数えるカウンタ。</dd>
+          <dt>Promise</dt><dd>まだ終わっていない非同期処理の結果（成功値または失敗理由）を後から受け取るためのオブジェクト。</dd>
+          <dt>async 関数</dt><dd>呼ぶと必ず Promise を返す関数。最初の await までは同期的に実行され、そこで呼び出し元へ制御を戻す。</dd>
+          <dt>await</dt><dd>Promise が解決するまで、それを書いた async 関数の残りの実行を中断する式。</dd>
+          <dt>unhandled rejection</dt><dd>失敗した Promise を誰も catch していない状態。Node.js v15 以降はデフォルトでプロセス終了につながる。</dd>
+          <dt>Promise.all</dt><dd>Promise の配列がすべて成功するのを待ち、渡した順に結果を並べて返す。1 件でも失敗すると即座に reject する。</dd>
         </dl>
       </div>
 
       <div class="further-reading">
         <div class="box-title">🔗 もっと深く</div>
         <ul>
-          <li><a href="https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/open-vs-closed/">Open and closed models (Grafana k6)</a> — 同じ 6 秒かかるリクエストで、2 つのモデルの反復数が 10 対 60 に分かれる例が短く読める。</li>
-          <li><a href="https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/dropped-iterations/">Dropped iterations (Grafana k6)</a> — 反復が落ちる原因の切り分けと、閾値で「許容できる落ち率」を決める考え方。</li>
-          <li><a href="https://github.com/giltene/wrk2">giltene/wrk2 README</a> — サーバーを止めた実験で、補正前後の p99 が約 200 倍ずれる実データと、予定時刻から測る補正の説明。</li>
-          <li><a href="https://www.scylladb.com/2021/04/22/on-coordinated-omission/">On Coordinated Omission (ScyllaDB)</a> — DB の負荷試験の文脈で、協調的省略が起きる条件と避け方を図付きで整理している。</li>
+          <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/forEach">Array.prototype.forEach() - MDN</a> — 「forEach は Promise を待たない」の注意書きと、合計が 0 になる実例が載っている。</li>
+          <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/async_function">async function - MDN</a> — 最初の await まで同期実行され、そこで呼び出し元へ制御を戻す流れを段階的に追える。</li>
+          <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/all">Promise.all() - MDN</a> — fail-fast の挙動と、reject 後も他の処理がキャンセルされない点を確認できる。</li>
+          <li><a href="https://typescript-eslint.io/rules/no-misused-promises/">no-misused-promises - typescript-eslint</a> — forEach(async ...) を機械的に検出するルールの設定と、for...of への修正例。</li>
+          <li><a href="https://nodejs.org/api/cli.html#--unhandled-rejectionsmode">--unhandled-rejections=mode - Node.js CLI</a> — 各モードの挙動と、v15.0.0 でデフォルトが throw に変わった経緯。</li>
         </ul>
       </div>
     </article>
@@ -169,6 +179,11 @@ python3 /tmp/co.py</pre>
     <!-- recent:start -->
     <section class="section recent-articles">
       <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-12-04-2.html">負荷試験の p99 は 10ms だったのに、なぜ本番では同じ負荷で数秒待たされるのか？</a></h3>
+        <div class="summary">「返ってきたら次を送る」負荷試験は詰まった時間帯をほとんど記録しない。協調的省略の仕組みと、到着率で負荷をかける k6 の設定を解説する。</div>
+        <div class="meta"><span class="tag tag-perf">Perf</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-04</span></div>
+      </div>
       <div class="card">
         <h3><a href="archive/2026-12-04.html">スキーマを渡しただけなのに、なぜ LLM は壊れた JSON を返さなくなるのか？</a></h3>
         <div class="summary">構造化出力はモデルを賢くするのではなく、スキーマから作った文法で毎トークン「出せる候補」を絞り込み許可外を確率 0 にする仕組みで、max_tokens 切れや拒否では壊れうる。</div>
@@ -183,11 +198,6 @@ python3 /tmp/co.py</pre>
         <h3><a href="archive/2026-12-01.html">「戻る」を押しただけなのに、なぜ JS は 1 行も動かずに古い画面が出てくるのか？</a></h3>
         <div class="summary">ブラウザは離れたページを JS ヒープごと凍結する bfcache から「戻る」で復元することがあり、load も useEffect も再実行されない。pageshow の persisted で検知して最新化し、unload リスナーは避ける。</div>
         <div class="meta"><span class="tag tag-frontend">Frontend</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-01</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-11-30.html">KEYS * を 1 回叩いただけなのに、なぜ Redis の全クライアントがタイムアウトするのか？</a></h3>
-        <div class="summary">Redis はコマンドを 1 本のメインスレッドで順に実行するため、パターンに関係なく全キーを調べる KEYS は実行中ほかの全クライアントを待たせる。SCAN のカーソルと保証、DEL と UNLINK の違い、SLOWLOG での原因調査、io-threads では解消しない理由まで。</div>
-        <div class="meta"><span class="tag tag-db">DB</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-11-30</span></div>
       </div>
       <div class="recent-more"><a href="archive/">アーカイブですべて見る →</a></div>
     </section>
