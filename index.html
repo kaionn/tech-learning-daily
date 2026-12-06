@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tech Learning Daily — forEach の中で await と書いたのに、なぜ処理は終わりを待たずに先へ進むのか？</title>
-  <meta name="description" content="async 関数は最初の await で Promise を返して戻り、forEach はそれを捨てる。だから待たずに全件が同時に走り、例外も try で捕まらない。for...of と Promise.all での直し方を解説する。">
+  <title>Tech Learning Daily — スクリプトで cd も export もしたのに、なぜ実行後のターミナルには何も残らないのか？</title>
+  <meta name="description" content="シェルはスクリプトを子プロセスで動かし、子は親の作業ディレクトリと環境変数のコピーを受け取るだけ。子の変更は親に戻らないので、親を変えたいなら source で同じシェルに読み込む。">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Tech Learning Daily">
-  <meta property="og:title" content="Tech Learning Daily — forEach の中で await と書いたのに、なぜ処理は終わりを待たずに先へ進むのか？">
-  <meta property="og:description" content="async 関数は最初の await で Promise を返して戻り、forEach はそれを捨てる。だから待たずに全件が同時に走り、例外も try で捕まらない。for...of と Promise.all での直し方を解説する。">
+  <meta property="og:title" content="Tech Learning Daily — スクリプトで cd も export もしたのに、なぜ実行後のターミナルには何も残らないのか？">
+  <meta property="og:description" content="シェルはスクリプトを子プロセスで動かし、子は親の作業ディレクトリと環境変数のコピーを受け取るだけ。子の変更は親に戻らないので、親を変えたいなら source で同じシェルに読み込む。">
   <meta property="og:url" content="https://tech-learn.kaion-lab.com/">
   <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -22,156 +22,130 @@
   <div class="container">
     <header>
       <h1>Tech Learning Daily</h1>
-      <div class="date">2026-12-05 (Sat) — 第 141 号</div>
+      <div class="date">2026-12-06 (Sun) — 第 142 号</div>
       <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
     </header>
 
     <article class="article">
       <div class="meta-bar">
-        <span class="tag tag-lang">Lang</span>
+        <span class="tag tag-dev">Dev</span>
         <span class="difficulty">🌿 基礎</span>
         <span class="read-time">⏱ 約 7 分</span>
       </div>
-      <h2 class="article-title">forEach の中で await と書いたのに、なぜ処理は終わりを待たずに先へ進むのか？</h2>
-      <p class="lead">ユーザー一覧を DB に保存するバッチで、<code>users.forEach(async (u) =&gt; { await save(u); })</code> と書き、直後に「完了」とログを出した。ところがログは保存より先に出て、途中で 1 件失敗したときには <code>try/catch</code> を素通りしてプロセスごと落ちた。<code>await</code> は「終わるまで待つ」構文のはずなのに、なぜ待ってくれないのだろうか。</p>
+      <h2 class="article-title">スクリプトで cd も export もしたのに、なぜ実行後のターミナルには何も残らないのか？</h2>
+      <p class="lead">プロジェクトに入るたびに打つ手順をまとめようと、<code>cd ~/work/app</code> と <code>export DATABASE_URL=...</code> を書いた <code>setup.sh</code> を作った。<code>./setup.sh</code> はエラーなく終わる。ところがプロンプトは元のディレクトリのままで、<code>echo $DATABASE_URL</code> は空だ。スクリプトの中では確かに実行されたはずの 2 行は、どこへ消えたのだろうか。</p>
 
       <div class="tldr">
         <div class="box-title">🎯 3 行まとめ</div>
         <ul>
-          <li><code>async</code> 関数は最初の <code>await</code> に達した時点で Promise を返して呼び出し元へ戻る。<code>await</code> が止めるのはその関数の中だけだ。</li>
-          <li><code>forEach</code> はコールバックの戻り値を捨てるため、返ってきた Promise を誰も待たない。結果として全件が同時に走り、例外は <code>try/catch</code> の外へ漏れる。</li>
-          <li>1 件ずつ順に待つなら <code>for...of</code>、同時に走らせて全部を待つなら <code>Promise.all(arr.map(...))</code> に書き換える。</li>
+          <li>シェルはスクリプトを<strong>子プロセス</strong>で実行する。子は親の作業ディレクトリと環境変数の<strong>コピー</strong>を持って生まれる。</li>
+          <li><code>cd</code> も <code>export</code> も変えるのは子自身のコピーだけで、子が終了すれば消える。プロセス間で設定が親へ戻る経路は無い。</li>
+          <li>今のシェルを変えたいなら <code>source</code>（<code>.</code>）で同じシェルに読み込むか、シェル関数にする。値だけ欲しいなら標準出力で受け取る。</li>
         </ul>
       </div>
 
       <section class="body-section">
-        <h3>await が止めるのは「その関数の中」だけ</h3>
-        <p>まず道具を 2 つ定義する。<strong>Promise</strong> は「まだ終わっていない処理の結果を後で受け取るための引換券」にあたるオブジェクトだ。<strong>async 関数</strong>は、呼ぶと必ず Promise を返す関数である。<code>return 42</code> と書いても呼び出し側が受け取るのは「42 で解決される Promise」で、42 そのものではない。</p>
-        <p>async 関数の実行は、最初の <code>await</code> までは普通の関数と同じく同期的に進む。<code>await</code> に達すると、関数は自分の続きを「待っている Promise が解決したら再開する」予約として登録し、Promise を返して呼び出し元へ制御を戻す。MDN の説明では、await は関数の進行を中断し、制御を呼び出し元へ明け渡す（yield する）。</p>
-        <p>つまり <code>await</code> は「プログラム全体を止める」命令ではない。止まるのは <code>await</code> を書いた async 関数の残りの部分だけで、その関数を呼んだ側は Promise を受け取ってすぐ次の行へ進む。呼んだ側も待ちたければ、呼んだ側が自分でその Promise を <code>await</code> する必要がある。</p>
+        <h3>シェルはコマンドを「自分で」ではなく「子に」実行させる</h3>
+        <p><strong>プロセス</strong>（実行中のプログラム 1 つ分の単位。メモリ・作業ディレクトリ・環境変数などを個別に持つ）として見ると、ターミナルで動いているシェルもただの 1 プロセスだ。<code>./setup.sh</code> や <code>ls</code> のような外部コマンドを打つと、シェルはまず <strong><code>fork</code></strong>（自分を複製して子プロセスを作るシステムコール）で分身を作り、その子が <strong><code>exec</code></strong>（自分の中身を別のプログラムに置き換えるシステムコール）で <code>bash</code> や <code>ls</code> に変身する。親のシェルは子の終了を待つだけだ。</p>
+        <p>スクリプトの場合、子プロセスの中で新しい <code>bash</code> が起動し、<code>setup.sh</code> を 1 行ずつ読む。つまり <code>cd</code> と <code>export</code> を実行したのは、プロンプトを出している親シェルではなく、数ミリ秒だけ生きた別のシェルだ。Bash のマニュアルも、組み込みでも関数でもないコマンドは別の実行環境で動き、そこから呼び出し元のシェルの環境には影響を与えられないと明記している。</p>
       </section>
 
       <section class="body-section">
-        <h3>forEach は受け取った引換券をそのまま捨てる</h3>
-        <p><code>forEach</code> の中身は、概念的には「配列の要素ごとに <code>callback(要素, 添字, 配列)</code> を呼ぶ for ループ」である。MDN はコールバックの戻り値について「捨てられる（discarded）」と明記し、<code>forEach</code> 自身の戻り値も常に <code>undefined</code> だとしている。</p>
-        <p>ここに async 関数を渡すと何が起きるかは、前のセクションから導ける。各要素で呼ばれた async コールバックは、<code>await save(u)</code> に達した瞬間に Promise を返して戻ってくる。<code>forEach</code> はその Promise を見もせずに次の要素へ進み、全要素ぶん呼び終えたら <code>undefined</code> を返す。外側の関数にとって <code>forEach</code> は「一瞬で終わった同期処理」でしかない。</p>
-<pre class="diagram">外側の関数     forEach      callback×3
-    │            │             │
-    │──forEach──▶│             │
-    │            │──cb(u1)────▶│ save開始
-    │            │◀─Promise────│ (捨てる)
-    │            │──cb(u2)────▶│ save開始
-    │            │◀─Promise────│ (捨てる)
-    │            │──cb(u3)────▶│ save開始
-    │            │◀─Promise────│ (捨てる)
-    │◀─undefined─│             │
-  log("完了")                   │
-    │               ...後で 3 件の save が
-    │               それぞれ終わる</pre>
-        <p>MDN 自身も <code>forEach</code> の解説で「<code>forEach()</code> は同期関数を想定しており、Promise を待たない」と注意書きを置き、評価値 <code>[5, 4, 5]</code> を async コールバックで足し上げると合計が 14 ではなく 0 と表示される例を載せている。<code>console.log(sum)</code> が実行された時点では、どの加算もまだ再開していないからだ。</p>
+        <h3>子が受け取るのは「参照」ではなく「コピー」</h3>
+        <p>子が親と状態を共有しているなら、子の <code>cd</code> が親にも見えるはずだ。しかし <code>fork(2)</code> の man ページによれば、親と子は<strong>別々のメモリ空間</strong>で動き、一方の書き込みはもう一方に影響しない。作業ディレクトリも同様で、<code>chdir(2)</code>（<code>cd</code> の正体であるシステムコール）は「呼び出したプロセス」の作業ディレクトリだけを変える。子は <code>fork</code> の時点で親の作業ディレクトリを継承し、<code>exec</code> を挟んでもそれは変わらない。</p>
+        <pre class="diagram">親シェル (cwd=~  DATABASE_URL 無し)
+   │
+   │ fork: 状態をコピーした子を作る
+   ▼
+┌ 子 (bash setup.sh) ──────────────┐
+│ cwd=~ をコピーして開始           │
+│ cd ~/work/app   → 子の cwd だけ  │
+│ export DB...    → 子の環境だけ   │
+│ exit            → コピーごと消滅 │
+└──────────────────────────────────┘
+   │
+   │ 親に届くのは終了ステータスだけ
+   ▼
+親シェル (cwd=~  DATABASE_URL 無し)</pre>
+        <p>子から親へ自動的に戻ってくるのは、<code>$?</code> で見える終了ステータス（0〜255 の整数）と、端末やパイプに書き出した出力だけだ。作業ディレクトリや変数を「親に書き戻す」仕組みは OS に用意されていない。だから冒頭の 2 行は失敗したのではなく、正しく実行されたうえで、子と一緒に捨てられた。</p>
       </section>
 
       <div class="analogy">
         <div class="box-title">🍱 たとえるなら</div>
-        <p>店長（外側の関数）が配膳係（<code>forEach</code>）に「この 3 卓に料理を出して」と頼む。配膳係は厨房に 3 つ注文を入れ、そのたびに渡される整理券（Promise）をゴミ箱へ捨て、「全部頼みました」と店長に報告する。店長は「料理が出た」と受け取って閉店作業を始める。厨房で 1 皿焦がしても、整理券を持っている人がいないので誰にも連絡が行かない。待ちたいなら、整理券を捨てない人を間に立てるしかない。</p>
+        <p>上司が自分の作業メモをコピー機にかけ、その写しを部下に渡して作業を頼む。部下は写しに好きなだけ書き込めるが、作業が終われば写しはシュレッダー行きで、上司の原本は 1 文字も変わっていない。上司に返ってくるのは「終わりました／失敗しました」の一言と、部下が口頭で読み上げた内容（標準出力）だけだ。<code>export</code> は「次に頼む部下の写しにもこの行を含めよ」という印であって、原本を書き換える力は無い。</p>
       </div>
 
       <section class="body-section">
-        <h3>「待たない」だけでは済まない 2 つの副作用</h3>
-        <p><code>forEach</code> という名前からは、1 件ずつ順番に処理されるように思える。しかし実際は逆で、全件の <code>save</code> がほぼ同時に走り出す。各コールバックは最初の <code>await</code> までを同期的に実行し、そこで I/O を開始してから戻るため、ループが回り切った時点で全件の I/O が並行して進行中になる。1 万件の配列なら 1 万本のクエリが一斉に発行され、コネクションプールの待ち行列や相手 API のレート制限に一度にぶつかる。終わる順番も配列順ではなく、速く返ったものから先になる。</p>
-        <p>もう一つは例外の行き先である。async 関数の中で投げられた例外は呼び出し元へ <code>throw</code> されず、返した Promise が「失敗（rejected）」状態になるという形で表現される。<code>forEach</code> の周りを <code>try/catch</code> で囲んでも、<code>forEach</code> 自体は正常に <code>undefined</code> を返して終わっているので何も捕まらない。捨てられた Promise の失敗は、誰にも処理されない <strong>unhandled rejection</strong> になる。</p>
-        <p>Node.js ではこの扱いを <code>--unhandled-rejections</code> フラグで選べる。v15.0.0 以降のデフォルトは <code>throw</code> で、<code>process.on('unhandledRejection')</code> のハンドラが登録されていなければ、未捕捉例外としてプロセスを終了させる。v15 より前のデフォルトは警告を出すだけだったため、古い Node で「ログに警告が出るだけ」だったコードが、Node を上げた途端にクラッシュするようになる。</p>
-<pre class="code"># 失敗を警告だけにして走り続ける（原因の隠蔽になるので恒常運用は非推奨）
-node --unhandled-rejections=warn app.js
-# unhandledRejection ハンドラより先に未捕捉例外として扱う
-node --unhandled-rejections=strict app.js</pre>
-        <p>フラグで警告に落とすと、プロセスは生き延びるが保存に失敗したデータは黙って欠ける。直すべきは Promise を捨てている側のコードである。</p>
+        <h3>export は「下へ渡す」印であって「上へ返す」命令ではない</h3>
+        <p><code>export</code> の名前から「外へ出す＝親に公開する」と読みたくなる。しかし実際は逆向きだ。Bash のマニュアルは <code>export</code> を「以後に実行するコマンドへ環境として渡すよう名前に印を付ける」ものと説明している。シェル変数のうち印の付いたものだけが、<code>exec</code> のときに<strong>環境変数</strong>（<code>KEY=value</code> 形式の文字列の配列。<code>execve(2)</code> の引数 <code>envp</code> として新しいプログラムに渡される）として子へ配られる。</p>
+        <pre class="code">FOO=1
+bash -c 'echo "[$FOO]"'   # [] 印が無いので渡らない
+export FOO
+bash -c 'echo "[$FOO]"'   # [1] 子の環境にコピーされる</pre>
+        <p>流れは常に親から子への一方向で、孫へは子が export したものが伝わる。CI で前のステップの <code>export</code> が次のステップに効かないのも、Dockerfile の <code>RUN export X=1</code> が次の <code>RUN</code> で消えるのも同じ理由だ。ステップごとに別のシェルプロセスが起動して終わるので、毎回まっさらなコピーから始まる（そのため各ツールは <code>ENV</code> 命令のような専用の受け渡し手段を別に持っている）。</p>
       </section>
 
       <section class="body-section">
-        <h3>書き換えは「順に待つ」か「同時に走らせて全部待つ」か</h3>
-        <p>1 件ずつ順に処理したいなら <code>for...of</code> を使う。<code>for...of</code> はコールバックを挟まない普通のループなので、ループ本体の <code>await</code> は外側の async 関数そのものを止める。前の <code>save</code> が終わるまで次へ進まず、失敗すれば外側の <code>try/catch</code> で捕まる。所要時間は各処理の合計になる。</p>
-<pre class="code">for (const u of users) {
-  await save(u);   // 外側の関数がここで止まる
-}
-console.log("完了"); // 全件の保存後に出る</pre>
-        <p>互いに独立した処理を同時に走らせたいなら、<code>map</code> で Promise の配列を作り <code>Promise.all</code> で待つ。<code>map</code> はコールバックの戻り値を捨てずに配列へ集めるので、引換券が手元に残る。所要時間はおおむね一番遅い 1 件ぶんになり、結果の配列は完了順ではなく渡した順に並ぶ。</p>
-<pre class="code">await Promise.all(users.map((u) =&gt; save(u)));
-// 1 件でも失敗すると最初の失敗で即 reject
-
-// 失敗も含めて全件の結果が欲しいなら:
-const results = await Promise.allSettled(users.map(save));</pre>
-        <p><code>Promise.all</code> には 2 つの注意点がある。1 件が失敗すると即座に reject するが、MDN が明記しているとおり残りの処理はキャンセルされず裏で走り続ける。また <code>Promise.all</code> は処理を「始める」関数ではなく、<code>map</code> を呼んだ時点で全件が始まっている。同時実行数を抑えたいなら、配列を数十件ずつに区切り、区切りごとに <code>Promise.all</code> を <code>await</code> するといった形で上限を作る。</p>
+        <h3>親を変えたいときの 3 つの道</h3>
+        <p>1 つ目は <strong><code>source</code></strong>（<code>.</code> と同じ。ファイルのコマンドを「現在のシェルの文脈で」読んで実行する組み込みコマンド）だ。<code>source setup.sh</code> なら子プロセスは作られず、親シェル自身が 1 行ずつ実行するので、<code>cd</code> も <code>export</code> も残る。代償として、ファイル内の <code>exit</code> はターミナルのシェルそのものを終了させ、<code>set -e</code> などのオプションも親に残る。<code>~/.zshrc</code> を書き換えた後に <code>source ~/.zshrc</code> と打つのは、この性質を使っている。</p>
+        <pre class="code"># 子で実行 → 何も残らない
+./setup.sh
+# 親で実行 → cd と export が残る
+source ./setup.sh</pre>
+        <p>2 つ目は<strong>シェル関数</strong>にすることだ。関数は親シェルの中で実行されるので、関数内の <code>cd</code> は親に効く。<code>nvm use 20</code> で今のシェルの <code>PATH</code> が切り替わるのはこのためで、nvm の README も <code>which nvm</code> は使えない、nvm は実行ファイルではなく source されたシェル関数だから、と説明している。</p>
+        <p>3 つ目は、子に「親が実行すべきコマンド」を標準出力に印字させ、親が <code>eval "$(...)"</code> で取り込む方法だ。<code>eval "$(ssh-agent -s)"</code> や <code>eval "$(direnv hook zsh)"</code> がこの形で、子は計算だけを担当し、状態の変更は親が自分で行う。逆に、<code>( cd /tmp )</code> の丸括弧や <code>$(...)</code> の中はサブシェル（親のコピーとして作られるシェル）で動くので、そこでの <code>cd</code> は外に漏れない。後片付けが要らない一時的な移動にはこちらが便利だ。</p>
       </section>
 
       <div class="practical">
         <div class="box-title">💼 実務でどう出会うか</div>
-        <p>典型は、テストでは件数が少なく問題が見えず、本番データでコネクション枯渇や「完了ログの後にエラーが出る」現象として現れるケースだ。テストコードでも、<code>forEach</code> 内の <code>await expect(...)</code> はテスト関数が終わった後に評価されるため、失敗しているはずのテストが通ってしまうことがある。TypeScript なら typescript-eslint の <code>@typescript-eslint/no-misused-promises</code> が <code>forEach(async ...)</code> を検出する。このルールは型情報を必要とし、<code>recommended-type-checked</code> 設定で有効になる。検出しているのはオプション <code>checksVoidReturn</code>（デフォルト <code>true</code>）で、「戻り値が <code>void</code> 型の場所に Promise を返す関数を渡している」ことを警告する。<code>forEach</code> のコールバックは戻り値 <code>void</code> の型で宣言されているので引っかかる。これを <code>false</code> にすると検出されなくなるため、無効化は個別箇所に限るのが安全だ。</p>
+        <p>「README の手順どおりに <code>./bin/env.sh</code> を叩いたのに変数が無い」「Makefile の 1 行目で <code>cd</code> したのに 2 行目が元の場所で動く」（make はレシピの各行を別のシェルで実行するのが基本）「GitHub Actions で前のステップの export が消える」は、すべて子プロセスのコピーが捨てられた結果だ。環境を整えるスクリプトは「source して使う」と冒頭コメントに書き、実行権限を付けないでおくと誤用が減る。値を返すだけのスクリプトなら、<code>export</code> ではなく <code>echo</code> で出力して <code>VAR=$(./get-value.sh)</code> で受け取るほうが、親子の境界と素直に噛み合う。</p>
       </div>
 
       <div class="hands-on">
         <div class="box-title">⌨️ 手を動かす（5 分）</div>
-        <p>同じ 3 件の「待ち時間 300ms / 100ms / 200ms の処理」を <code>forEach</code>・<code>for...of</code>・<code>Promise.all</code> で回し、終わる順番と所要時間、例外の扱いを比べる。Node.js がインストールされていれば動く（ES モジュールのトップレベル <code>await</code> を使うので拡張子は <code>.mjs</code>）。</p>
-<pre class="code">mkdir -p /tmp/fe &amp;&amp; cat &gt; /tmp/fe/fe.mjs &lt;&lt;'EOF'
-const sleep = (ms) =&gt; new Promise((r) =&gt; setTimeout(r, ms));
-const work = async (ms) =&gt; { await sleep(ms); console.log(`  done ${ms}`); };
-const items = [300, 100, 200];
-
-let t = Date.now();
-console.log('[forEach]');
-items.forEach(async (ms) =&gt; { await work(ms); });
-console.log(`  forEach returned: ${Date.now() - t}ms`);
-await sleep(400);
-
-t = Date.now();
-console.log('[for...of]');
-for (const ms of items) { await work(ms); }
-console.log(`  finished: ${Date.now() - t}ms`);
-
-t = Date.now();
-console.log('[Promise.all]');
-await Promise.all(items.map(work));
-console.log(`  finished: ${Date.now() - t}ms`);
-
-try {
-  items.forEach(async () =&gt; { throw new Error('boom'); });
-  console.log('[try] no error caught');
-} catch (e) {
-  console.log('[try] caught', e.message);
-}
+        <p>同じスクリプトを「子で実行」と「source」で走らせ、プロセス ID（<code>$$</code>）と作業ディレクトリ・変数の残り方を比べる。Mac の zsh でも bash でも動く。</p>
+        <pre class="code">cat &gt; /tmp/setup.sh &lt;&lt;'EOF'
+cd /tmp
+export GREETING=hello
+echo "in script: pid=$$ pwd=$PWD"
 EOF
-node /tmp/fe/fe.mjs; echo "exit=$?"</pre>
-        <p><code>forEach</code> は数 ms で戻り、その後に <code>done 100 → 200 → 300</code> と短い順に完了する（全件が同時に走った証拠）。<code>for...of</code> は配列順に <code>300 → 100 → 200</code> と完了して約 600ms、<code>Promise.all</code> は約 300ms で終わる。最後のブロックでは <code>catch</code> に入らず <code>[try] no error caught</code> と出たあと、<code>Error: boom</code> でプロセスが落ちて <code>exit=1</code> になる（v15 以降の Node の場合）。</p>
+cd ~ &amp;&amp; echo "parent: pid=$$"
+bash /tmp/setup.sh
+echo "after bash:   pwd=$PWD GREETING=${GREETING:-unset}"
+source /tmp/setup.sh
+echo "after source: pwd=$PWD GREETING=${GREETING:-unset}"
+cd ~ &amp;&amp; unset GREETING</pre>
+        <p><code>bash</code> で実行したときはスクリプト内の pid が親と異なり、実行後も <code>pwd</code> はホームのまま、<code>GREETING</code> は <code>unset</code> と表示されるはずだ。<code>source</code> では pid が親と同じになり、実行後に <code>pwd=/tmp</code>（macOS では <code>/private/tmp</code> と表示されることもある）と <code>GREETING=hello</code> が残る。最終行は実験の後片付けだ。</p>
       </div>
 
       <div class="misconceptions">
         <div class="box-title">🙅 よくある誤解</div>
         <ul>
-          <li><span class="wrong"><code>await</code> を書けば、その行でプログラム全体が止まる</span> — 止まるのは <code>await</code> を含む async 関数の残りだけで、呼び出し元は Promise を受け取って先へ進む。呼び出し元も待つには、その Promise を受け取って自分で <code>await</code> する必要がある。</li>
-          <li><span class="wrong"><code>forEach(async ...)</code> は遅いが、1 件ずつ順番には処理される</span> — 実際は全件がほぼ同時に始まり、完了順もばらばらになる。順番に処理したいなら <code>for...of</code> が要る。</li>
-          <li><span class="wrong"><code>Promise.all</code> が reject したら残りの処理も止まる</span> — 止まるのは待つことだけで、始まった処理は裏で最後まで走る。途中で止めたいなら、処理側に中断の仕組み（<code>AbortController</code> など）を渡す必要がある。</li>
+          <li><span class="wrong">export すれば親シェルにも変数が公開される</span> — export は「これから起動する子に渡す」印で、方向は親から子への一方通行だ。親の変数は子から書き換えられない。</li>
+          <li><span class="wrong">スクリプト内の cd が効かないのはパスの書き方が悪いから</span> — cd は子プロセスの中で正しく成功している。終了と同時にその子の作業ディレクトリごと消えるだけだ。</li>
+          <li><span class="wrong">source と ./script.sh は書き方が違うだけで同じ動作</span> — source は今のシェルで実行し、<code>./script.sh</code> は子プロセスで実行する。source 側ではスクリプト内の <code>exit</code> がターミナルを閉じるなど、副作用もすべて親に及ぶ。</li>
         </ul>
       </div>
 
       <div class="glossary">
         <div class="box-title">📖 用語ミニ辞典</div>
         <dl>
-          <dt>Promise</dt><dd>まだ終わっていない非同期処理の結果（成功値または失敗理由）を後から受け取るためのオブジェクト。</dd>
-          <dt>async 関数</dt><dd>呼ぶと必ず Promise を返す関数。最初の await までは同期的に実行され、そこで呼び出し元へ制御を戻す。</dd>
-          <dt>await</dt><dd>Promise が解決するまで、それを書いた async 関数の残りの実行を中断する式。</dd>
-          <dt>unhandled rejection</dt><dd>失敗した Promise を誰も catch していない状態。Node.js v15 以降はデフォルトでプロセス終了につながる。</dd>
-          <dt>Promise.all</dt><dd>Promise の配列がすべて成功するのを待ち、渡した順に結果を並べて返す。1 件でも失敗すると即座に reject する。</dd>
+          <dt>プロセス</dt><dd>実行中のプログラム 1 つ分の単位。メモリ・作業ディレクトリ・環境変数を個別に持つ。</dd>
+          <dt>fork</dt><dd>自分を複製して子プロセスを作るシステムコール。親子は別々のメモリ空間で動く。</dd>
+          <dt>exec</dt><dd>プロセスの中身を別のプログラムに置き換えるシステムコール。作業ディレクトリは引き継がれる。</dd>
+          <dt>環境変数</dt><dd>exec 時に新しいプログラムへ渡される <code>KEY=value</code> の文字列の集まり。親から子へコピーされる。</dd>
+          <dt>source</dt><dd>ファイルのコマンドを子プロセスを作らず現在のシェルで実行する組み込みコマンド。<code>.</code> と同じ。</dd>
+          <dt>サブシェル</dt><dd>親シェルのコピーとして作られるシェル。<code>( )</code> や <code>$( )</code> の中で使われ、変更は親に戻らない。</dd>
         </dl>
       </div>
 
       <div class="further-reading">
         <div class="box-title">🔗 もっと深く</div>
         <ul>
-          <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/forEach">Array.prototype.forEach() - MDN</a> — 「forEach は Promise を待たない」の注意書きと、合計が 0 になる実例が載っている。</li>
-          <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/async_function">async function - MDN</a> — 最初の await まで同期実行され、そこで呼び出し元へ制御を戻す流れを段階的に追える。</li>
-          <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/all">Promise.all() - MDN</a> — fail-fast の挙動と、reject 後も他の処理がキャンセルされない点を確認できる。</li>
-          <li><a href="https://typescript-eslint.io/rules/no-misused-promises/">no-misused-promises - typescript-eslint</a> — forEach(async ...) を機械的に検出するルールの設定と、for...of への修正例。</li>
-          <li><a href="https://nodejs.org/api/cli.html#--unhandled-rejectionsmode">--unhandled-rejections=mode - Node.js CLI</a> — 各モードの挙動と、v15.0.0 でデフォルトが throw に変わった経緯。</li>
+          <li><a href="https://www.gnu.org/software/bash/manual/html_node/Command-Execution-Environment.html">Bash Reference Manual: Command Execution Environment</a> — 何が「実行環境」に含まれ、どのコマンドが別環境で動くかの一次情報。</li>
+          <li><a href="https://www.gnu.org/software/bash/manual/html_node/Bourne-Shell-Builtins.html">Bash Reference Manual: Bourne Shell Builtins</a> — <code>.</code>（source）・<code>cd</code>・<code>export</code> の正確な定義。</li>
+          <li><a href="https://man7.org/linux/man-pages/man2/fork.2.html">fork(2) - Linux manual page</a> — 子が親の複製として生まれ、メモリ空間が分かれることの定義。</li>
+          <li><a href="https://man7.org/linux/man-pages/man2/chdir.2.html">chdir(2) - Linux manual page</a> — 作業ディレクトリが呼び出したプロセス単位であり、fork で継承され exec で保持されることを NOTES で確認できる。</li>
         </ul>
       </div>
     </article>
@@ -179,6 +153,11 @@ node /tmp/fe/fe.mjs; echo "exit=$?"</pre>
     <!-- recent:start -->
     <section class="section recent-articles">
       <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-12-05.html">forEach の中で await と書いたのに、なぜ処理は終わりを待たずに先へ進むのか？</a></h3>
+        <div class="summary">async 関数は最初の await で Promise を返して戻り、forEach はその Promise を捨てる。そのため待たずに全件が同時に走り、例外も try/catch で捕まらない。for...of と Promise.all での書き直し方まで。</div>
+        <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-05</span></div>
+      </div>
       <div class="card">
         <h3><a href="archive/2026-12-04-2.html">負荷試験の p99 は 10ms だったのに、なぜ本番では同じ負荷で数秒待たされるのか？</a></h3>
         <div class="summary">「返ってきたら次を送る」負荷試験は詰まった時間帯をほとんど記録しない。協調的省略の仕組みと、到着率で負荷をかける k6 の設定を解説する。</div>
@@ -193,11 +172,6 @@ node /tmp/fe/fe.mjs; echo "exit=$?"</pre>
         <h3><a href="archive/2026-12-03.html">set -e と書いたのに、なぜシェルスクリプトはエラーの後も走り続けるのか？</a></h3>
         <div class="summary">Bash の set -e は結果を条件として使っていない位置の失敗でしか止まらず、if・&amp;&amp;・パイプの途中・コマンド置換の中の失敗を素通りさせる理由と、pipefail・inherit_errexit・明示チェックでの対策。</div>
         <div class="meta"><span class="tag tag-dev">Dev</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-03</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-12-01.html">「戻る」を押しただけなのに、なぜ JS は 1 行も動かずに古い画面が出てくるのか？</a></h3>
-        <div class="summary">ブラウザは離れたページを JS ヒープごと凍結する bfcache から「戻る」で復元することがあり、load も useEffect も再実行されない。pageshow の persisted で検知して最新化し、unload リスナーは避ける。</div>
-        <div class="meta"><span class="tag tag-frontend">Frontend</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-01</span></div>
       </div>
       <div class="recent-more"><a href="archive/">アーカイブですべて見る →</a></div>
     </section>

@@ -6,6 +6,8 @@
 
 ## 消化済み
 
+- 2026-12-06 シェルスクリプト内の cd / export が実行後の親シェルに残らない理由（子プロセスと環境のコピー、source との違い）（自動選定）
+
 - 2026-12-05 forEach の中で await しても処理を待たずに先へ進む理由（async 関数が最初の await で Promise を返して呼び出し元へ制御を戻し await が止めるのはその関数の中だけであること、forEach がコールバックの戻り値を捨て undefined を返すため Promise を誰も待たないこと・MDN の合計が 0 になる例、全件がほぼ同時に走り完了順もばらばらになること、async 関数内の例外が rejected Promise になり外側の try/catch で捕まらず unhandled rejection になること・Node v15.0.0 から --unhandled-rejections の既定が throw に変わったこと、for...of による順次実行と map + Promise.all による並行実行・渡した順の結果と fail-fast と残り処理が止まらないこと・allSettled・区切りによる同時実行数の上限、typescript-eslint の no-misused-promises と checksVoidReturn、3 方式の完了順と所要時間と例外を比べる Node スクリプト）（自動選定）
 - 2026-12-04 負荷試験の p99 は良いのに本番で同じ負荷だと数秒待たされる理由（「返ってきたら次」のクローズドモデルがリトルの法則で同時実行数固定のまま詰まると送信ペースを落とすこと、本番の利用者は応答と無関係に到着し停止中も列に並び停止明けも待たされること、Gil Tene の協調的省略と wrk2 README の 1.4 秒停止で p99 が 6.04ms 対 1.27 秒になった例・予定時刻から測る補正、k6 の constant-arrival-rate / ramping-arrival-rate と rate・timeUnit（既定 1s）・preAllocatedVUs・maxVUs（既定は preAllocatedVUs と同値）、dropped_iterations の冒頭と途中での意味と閾値、クローズドが実態に合うバッチ系、Python だけで 2 モデルの p99 を比べるシミュレーション）（自動選定）
 - 2026-12-04 スキーマを渡すと LLM が壊れた JSON を返さなくなる理由（LLM が全語彙の logits から 1 トークンずつ選ぶためプロンプトは確率を傾けるだけで崩れが 0 にならないこと、JSON モードが構文だけでスキーマ適合を保証しないこと、constrained decoding が JSON Schema を CFG に変換し毎ステップ許可外トークンを確率 0 にマスクしてモデル自体は変えないこと、OpenAI の 100% 対 40% 未満の評価、Claude の output_config.format と additionalProperties: false・初回の文法コンパイルと 24 時間キャッシュ・数値/文字列制約の非対応と SDK の後検証・optional 24 個と union 16 個の上限・required が先に並ぶ順序、max_tokens 切れ・refusal・enum の大小文字という 3 つの崩れ方と stop_reason 分岐、形式制約で推論が落ちうる研究と thinking に文法が掛からないこと、擬似モデルでマスクと max_tokens 切れを比べる 30 行の実験）（自動選定）

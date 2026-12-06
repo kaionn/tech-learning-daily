@@ -45,7 +45,7 @@
         <button class="chip" data-cat="arch">Arch <span class="chip-count">10</span></button>
         <button class="chip" data-cat="infra">Infra <span class="chip-count">10</span></button>
         <button class="chip" data-cat="ai">AI <span class="chip-count">9</span></button>
-        <button class="chip" data-cat="dev" data-overflow="1" hidden>Dev <span class="chip-count">7</span></button>
+        <button class="chip" data-cat="dev" data-overflow="1" hidden>Dev <span class="chip-count">8</span></button>
         <button class="chip" data-cat="frontend" data-overflow="1" hidden>Frontend <span class="chip-count">7</span></button>
         <button class="chip" data-cat="perf" data-overflow="1" hidden>Perf <span class="chip-count">6</span></button>
         <button class="chip" data-cat="obs" data-overflow="1" hidden>Obs <span class="chip-count">5</span></button>
@@ -63,6 +63,13 @@
 
     <section class="section month" data-month="2026-12">
       <div class="section-title">2026 年 12 月 <span class="count"></span></div>
+      <div class="card" data-cat="dev" data-diff="基礎"
+           data-search="スクリプトで cd も export もしたのに、なぜ実行後のターミナルには何も残らないのか？ シェルはスクリプトを子プロセスで実行し、子は親の作業ディレクトリと環境変数のコピーを持つだけなので、cd や export は親に戻らない。source・シェル関数・eval での取り込みという 3 つの回避策まで。" data-terms="プロセス / fork / exec / 環境変数 / source / サブシェル">
+        <h3><a href="2026-12-06.html">スクリプトで cd も export もしたのに、なぜ実行後のターミナルには何も残らないのか？</a></h3>
+        <div class="summary">シェルはスクリプトを子プロセスで実行し、子は親の作業ディレクトリと環境変数のコピーを持つだけなので、cd や export は親に戻らない。source・シェル関数・eval での取り込みという 3 つの回避策まで。</div>
+        <div class="term-hit"></div>
+        <div class="meta"><span class="tag tag-dev">Dev</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-06</span></div>
+      </div>
       <div class="card" data-cat="lang" data-diff="基礎"
            data-search="foreach の中で await と書いたのに、なぜ処理は終わりを待たずに先へ進むのか？ async 関数は最初の await で promise を返して戻り、foreach はその promise を捨てる。そのため待たずに全件が同時に走り、例外も try/catch で捕まらない。for...of と promise.all での書き直し方まで。" data-terms="Promise / async 関数 / await / unhandled rejection / Promise.all">
         <h3><a href="2026-12-05.html">forEach の中で await と書いたのに、なぜ処理は終わりを待たずに先へ進むのか？</a></h3>

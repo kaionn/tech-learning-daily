@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-05T11:59:56+09:00</updated>
+  <updated>2026-12-06T11:31:01+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>スクリプトで cd も export もしたのに、なぜ実行後のターミナルには何も残らないのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-06.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-06.html</id>
+    <updated>2026-12-06T11:31:01+09:00</updated>
+    <summary>シェルはスクリプトを子プロセスで実行し、子は作業ディレクトリと環境変数のコピーを持つだけ。cd や export は子の終了と共に消える。親を変えたいなら source かシェル関数、値だけなら標準出力で受け取る。</summary>
+  </entry>
   <entry>
     <title>forEach の中で await と書いたのに、なぜ処理は終わりを待たずに先へ進むのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-05.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-11-23.html</id>
     <updated>2026-11-23T10:53:35+09:00</updated>
     <summary>localhost は 127.0.0.1 と ::1 の 2 つに解決され、OS は ::1 を先に返す。サーバーが IPv4 だけで待つと最初の接続が拒否される仕組みと、Node v17 の並び順変更・v20 の Happy Eyeballs、待受アドレスを揃える対策。</summary>
-  </entry>
-  <entry>
-    <title>保存した直後にジョブへ ID を渡しただけなのに、なぜジョブは「レコードが見つからない」で落ちるのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-11-22.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-11-22.html</id>
-    <updated>2026-11-22T10:29:52+09:00</updated>
-    <summary>トランザクション中の行は他の接続から見えず、COMMIT 前に積んだジョブは 0 行を引いて落ちる。after_commit や enqueue_after_transaction_commit で塞げる穴と、それでも残る取りこぼしを outbox で埋める仕組み。</summary>
   </entry>
 </feed>

@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — スクリプトで cd も export もしたのに、なぜ実行後のターミナルには何も残らないのか？</title>
+  <meta name="description" content="シェルはスクリプトを子プロセスで動かし、子は親の作業ディレクトリと環境変数のコピーを受け取るだけ。子の変更は親に戻らないので、親を変えたいなら source で同じシェルに読み込む。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — スクリプトで cd も export もしたのに、なぜ実行後のターミナルには何も残らないのか？">
+  <meta property="og:description" content="シェルはスクリプトを子プロセスで動かし、子は親の作業ディレクトリと環境変数のコピーを受け取るだけ。子の変更は親に戻らないので、親を変えたいなら source で同じシェルに読み込む。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-06.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-06 (Sun) — 第 142 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-dev">Dev</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">スクリプトで cd も export もしたのに、なぜ実行後のターミナルには何も残らないのか？</h2>
+      <p class="lead">プロジェクトに入るたびに打つ手順をまとめようと、<code>cd ~/work/app</code> と <code>export DATABASE_URL=...</code> を書いた <code>setup.sh</code> を作った。<code>./setup.sh</code> はエラーなく終わる。ところがプロンプトは元のディレクトリのままで、<code>echo $DATABASE_URL</code> は空だ。スクリプトの中では確かに実行されたはずの 2 行は、どこへ消えたのだろうか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>シェルはスクリプトを<strong>子プロセス</strong>で実行する。子は親の作業ディレクトリと環境変数の<strong>コピー</strong>を持って生まれる。</li>
+          <li><code>cd</code> も <code>export</code> も変えるのは子自身のコピーだけで、子が終了すれば消える。プロセス間で設定が親へ戻る経路は無い。</li>
+          <li>今のシェルを変えたいなら <code>source</code>（<code>.</code>）で同じシェルに読み込むか、シェル関数にする。値だけ欲しいなら標準出力で受け取る。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>シェルはコマンドを「自分で」ではなく「子に」実行させる</h3>
+        <p><strong>プロセス</strong>（実行中のプログラム 1 つ分の単位。メモリ・作業ディレクトリ・環境変数などを個別に持つ）として見ると、ターミナルで動いているシェルもただの 1 プロセスだ。<code>./setup.sh</code> や <code>ls</code> のような外部コマンドを打つと、シェルはまず <strong><code>fork</code></strong>（自分を複製して子プロセスを作るシステムコール）で分身を作り、その子が <strong><code>exec</code></strong>（自分の中身を別のプログラムに置き換えるシステムコール）で <code>bash</code> や <code>ls</code> に変身する。親のシェルは子の終了を待つだけだ。</p>
+        <p>スクリプトの場合、子プロセスの中で新しい <code>bash</code> が起動し、<code>setup.sh</code> を 1 行ずつ読む。つまり <code>cd</code> と <code>export</code> を実行したのは、プロンプトを出している親シェルではなく、数ミリ秒だけ生きた別のシェルだ。Bash のマニュアルも、組み込みでも関数でもないコマンドは別の実行環境で動き、そこから呼び出し元のシェルの環境には影響を与えられないと明記している。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>子が受け取るのは「参照」ではなく「コピー」</h3>
+        <p>子が親と状態を共有しているなら、子の <code>cd</code> が親にも見えるはずだ。しかし <code>fork(2)</code> の man ページによれば、親と子は<strong>別々のメモリ空間</strong>で動き、一方の書き込みはもう一方に影響しない。作業ディレクトリも同様で、<code>chdir(2)</code>（<code>cd</code> の正体であるシステムコール）は「呼び出したプロセス」の作業ディレクトリだけを変える。子は <code>fork</code> の時点で親の作業ディレクトリを継承し、<code>exec</code> を挟んでもそれは変わらない。</p>
+        <pre class="diagram">親シェル (cwd=~  DATABASE_URL 無し)
+   │
+   │ fork: 状態をコピーした子を作る
+   ▼
+┌ 子 (bash setup.sh) ──────────────┐
+│ cwd=~ をコピーして開始           │
+│ cd ~/work/app   → 子の cwd だけ  │
+│ export DB...    → 子の環境だけ   │
+│ exit            → コピーごと消滅 │
+└──────────────────────────────────┘
+   │
+   │ 親に届くのは終了ステータスだけ
+   ▼
+親シェル (cwd=~  DATABASE_URL 無し)</pre>
+        <p>子から親へ自動的に戻ってくるのは、<code>$?</code> で見える終了ステータス（0〜255 の整数）と、端末やパイプに書き出した出力だけだ。作業ディレクトリや変数を「親に書き戻す」仕組みは OS に用意されていない。だから冒頭の 2 行は失敗したのではなく、正しく実行されたうえで、子と一緒に捨てられた。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>上司が自分の作業メモをコピー機にかけ、その写しを部下に渡して作業を頼む。部下は写しに好きなだけ書き込めるが、作業が終われば写しはシュレッダー行きで、上司の原本は 1 文字も変わっていない。上司に返ってくるのは「終わりました／失敗しました」の一言と、部下が口頭で読み上げた内容（標準出力）だけだ。<code>export</code> は「次に頼む部下の写しにもこの行を含めよ」という印であって、原本を書き換える力は無い。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>export は「下へ渡す」印であって「上へ返す」命令ではない</h3>
+        <p><code>export</code> の名前から「外へ出す＝親に公開する」と読みたくなる。しかし実際は逆向きだ。Bash のマニュアルは <code>export</code> を「以後に実行するコマンドへ環境として渡すよう名前に印を付ける」ものと説明している。シェル変数のうち印の付いたものだけが、<code>exec</code> のときに<strong>環境変数</strong>（<code>KEY=value</code> 形式の文字列の配列。<code>execve(2)</code> の引数 <code>envp</code> として新しいプログラムに渡される）として子へ配られる。</p>
+        <pre class="code">FOO=1
+bash -c 'echo "[$FOO]"'   # [] 印が無いので渡らない
+export FOO
+bash -c 'echo "[$FOO]"'   # [1] 子の環境にコピーされる</pre>
+        <p>流れは常に親から子への一方向で、孫へは子が export したものが伝わる。CI で前のステップの <code>export</code> が次のステップに効かないのも、Dockerfile の <code>RUN export X=1</code> が次の <code>RUN</code> で消えるのも同じ理由だ。ステップごとに別のシェルプロセスが起動して終わるので、毎回まっさらなコピーから始まる（そのため各ツールは <code>ENV</code> 命令のような専用の受け渡し手段を別に持っている）。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>親を変えたいときの 3 つの道</h3>
+        <p>1 つ目は <strong><code>source</code></strong>（<code>.</code> と同じ。ファイルのコマンドを「現在のシェルの文脈で」読んで実行する組み込みコマンド）だ。<code>source setup.sh</code> なら子プロセスは作られず、親シェル自身が 1 行ずつ実行するので、<code>cd</code> も <code>export</code> も残る。代償として、ファイル内の <code>exit</code> はターミナルのシェルそのものを終了させ、<code>set -e</code> などのオプションも親に残る。<code>~/.zshrc</code> を書き換えた後に <code>source ~/.zshrc</code> と打つのは、この性質を使っている。</p>
+        <pre class="code"># 子で実行 → 何も残らない
+./setup.sh
+# 親で実行 → cd と export が残る
+source ./setup.sh</pre>
+        <p>2 つ目は<strong>シェル関数</strong>にすることだ。関数は親シェルの中で実行されるので、関数内の <code>cd</code> は親に効く。<code>nvm use 20</code> で今のシェルの <code>PATH</code> が切り替わるのはこのためで、nvm の README も <code>which nvm</code> は使えない、nvm は実行ファイルではなく source されたシェル関数だから、と説明している。</p>
+        <p>3 つ目は、子に「親が実行すべきコマンド」を標準出力に印字させ、親が <code>eval "$(...)"</code> で取り込む方法だ。<code>eval "$(ssh-agent -s)"</code> や <code>eval "$(direnv hook zsh)"</code> がこの形で、子は計算だけを担当し、状態の変更は親が自分で行う。逆に、<code>( cd /tmp )</code> の丸括弧や <code>$(...)</code> の中はサブシェル（親のコピーとして作られるシェル）で動くので、そこでの <code>cd</code> は外に漏れない。後片付けが要らない一時的な移動にはこちらが便利だ。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>「README の手順どおりに <code>./bin/env.sh</code> を叩いたのに変数が無い」「Makefile の 1 行目で <code>cd</code> したのに 2 行目が元の場所で動く」（make はレシピの各行を別のシェルで実行するのが基本）「GitHub Actions で前のステップの export が消える」は、すべて子プロセスのコピーが捨てられた結果だ。環境を整えるスクリプトは「source して使う」と冒頭コメントに書き、実行権限を付けないでおくと誤用が減る。値を返すだけのスクリプトなら、<code>export</code> ではなく <code>echo</code> で出力して <code>VAR=$(./get-value.sh)</code> で受け取るほうが、親子の境界と素直に噛み合う。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>同じスクリプトを「子で実行」と「source」で走らせ、プロセス ID（<code>$$</code>）と作業ディレクトリ・変数の残り方を比べる。Mac の zsh でも bash でも動く。</p>
+        <pre class="code">cat &gt; /tmp/setup.sh &lt;&lt;'EOF'
+cd /tmp
+export GREETING=hello
+echo "in script: pid=$$ pwd=$PWD"
+EOF
+cd ~ &amp;&amp; echo "parent: pid=$$"
+bash /tmp/setup.sh
+echo "after bash:   pwd=$PWD GREETING=${GREETING:-unset}"
+source /tmp/setup.sh
+echo "after source: pwd=$PWD GREETING=${GREETING:-unset}"
+cd ~ &amp;&amp; unset GREETING</pre>
+        <p><code>bash</code> で実行したときはスクリプト内の pid が親と異なり、実行後も <code>pwd</code> はホームのまま、<code>GREETING</code> は <code>unset</code> と表示されるはずだ。<code>source</code> では pid が親と同じになり、実行後に <code>pwd=/tmp</code>（macOS では <code>/private/tmp</code> と表示されることもある）と <code>GREETING=hello</code> が残る。最終行は実験の後片付けだ。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">export すれば親シェルにも変数が公開される</span> — export は「これから起動する子に渡す」印で、方向は親から子への一方通行だ。親の変数は子から書き換えられない。</li>
+          <li><span class="wrong">スクリプト内の cd が効かないのはパスの書き方が悪いから</span> — cd は子プロセスの中で正しく成功している。終了と同時にその子の作業ディレクトリごと消えるだけだ。</li>
+          <li><span class="wrong">source と ./script.sh は書き方が違うだけで同じ動作</span> — source は今のシェルで実行し、<code>./script.sh</code> は子プロセスで実行する。source 側ではスクリプト内の <code>exit</code> がターミナルを閉じるなど、副作用もすべて親に及ぶ。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>プロセス</dt><dd>実行中のプログラム 1 つ分の単位。メモリ・作業ディレクトリ・環境変数を個別に持つ。</dd>
+          <dt>fork</dt><dd>自分を複製して子プロセスを作るシステムコール。親子は別々のメモリ空間で動く。</dd>
+          <dt>exec</dt><dd>プロセスの中身を別のプログラムに置き換えるシステムコール。作業ディレクトリは引き継がれる。</dd>
+          <dt>環境変数</dt><dd>exec 時に新しいプログラムへ渡される <code>KEY=value</code> の文字列の集まり。親から子へコピーされる。</dd>
+          <dt>source</dt><dd>ファイルのコマンドを子プロセスを作らず現在のシェルで実行する組み込みコマンド。<code>.</code> と同じ。</dd>
+          <dt>サブシェル</dt><dd>親シェルのコピーとして作られるシェル。<code>( )</code> や <code>$( )</code> の中で使われ、変更は親に戻らない。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://www.gnu.org/software/bash/manual/html_node/Command-Execution-Environment.html">Bash Reference Manual: Command Execution Environment</a> — 何が「実行環境」に含まれ、どのコマンドが別環境で動くかの一次情報。</li>
+          <li><a href="https://www.gnu.org/software/bash/manual/html_node/Bourne-Shell-Builtins.html">Bash Reference Manual: Bourne Shell Builtins</a> — <code>.</code>（source）・<code>cd</code>・<code>export</code> の正確な定義。</li>
+          <li><a href="https://man7.org/linux/man-pages/man2/fork.2.html">fork(2) - Linux manual page</a> — 子が親の複製として生まれ、メモリ空間が分かれることの定義。</li>
+          <li><a href="https://man7.org/linux/man-pages/man2/chdir.2.html">chdir(2) - Linux manual page</a> — 作業ディレクトリが呼び出したプロセス単位であり、fork で継承され exec で保持されることを NOTES で確認できる。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>
