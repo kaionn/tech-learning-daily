@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-06T11:31:01+09:00</updated>
+  <updated>2026-12-07T11:44:36+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>Pod を 3 台に増やしたのに、なぜ gRPC のリクエストは 1 台にしか届かないのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-07.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-07.html</id>
+    <updated>2026-12-07T11:44:36+09:00</updated>
+    <summary>Service は TCP 接続単位で Pod を選び、gRPC は HTTP/2 の 1 本の長寿命接続に全 RPC を載せるため負荷が 1 Pod に偏る。ヘッドレス Service と round_robin、MaxConnectionAge、L7 プロキシで散らす。</summary>
+  </entry>
   <entry>
     <title>スクリプトで cd も export もしたのに、なぜ実行後のターミナルには何も残らないのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-06.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-11-24.html</id>
     <updated>2026-11-24T14:26:17+09:00</updated>
     <summary>環境変数は親から子へのコピーで、PATH に node などを足すのはシェルの設定ファイルだ。cron は設定ファイルを読まない /bin/sh を PATH=/usr/bin:/bin で起動するため見つからない。crontab の PATH 行と絶対パスで直す。</summary>
-  </entry>
-  <entry>
-    <title>サーバーは localhost で動いているのに、なぜ「ECONNREFUSED ::1」で繋がらないのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-11-23.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-11-23.html</id>
-    <updated>2026-11-23T10:53:35+09:00</updated>
-    <summary>localhost は 127.0.0.1 と ::1 の 2 つに解決され、OS は ::1 を先に返す。サーバーが IPv4 だけで待つと最初の接続が拒否される仕組みと、Node v17 の並び順変更・v20 の Happy Eyeballs、待受アドレスを揃える対策。</summary>
   </entry>
 </feed>

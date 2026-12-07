@@ -6,6 +6,7 @@
 
 ## 消化済み
 
+- 2026-12-07 gRPC が Kubernetes の Service で 1 Pod に偏る理由（kube-proxy の接続単位の振り分け、HTTP/2 多重化と長寿命接続、ヘッドレス Service + round_robin・pick_first 既定、MaxConnectionAge と GOAWAY、L7 プロキシ、kind と curl で接続単位の選択を確かめる実験）（自動選定）
 - 2026-12-06 シェルスクリプト内の cd / export が実行後の親シェルに残らない理由（子プロセスと環境のコピー、source との違い）（自動選定）
 
 - 2026-12-05 forEach の中で await しても処理を待たずに先へ進む理由（async 関数が最初の await で Promise を返して呼び出し元へ制御を戻し await が止めるのはその関数の中だけであること、forEach がコールバックの戻り値を捨て undefined を返すため Promise を誰も待たないこと・MDN の合計が 0 になる例、全件がほぼ同時に走り完了順もばらばらになること、async 関数内の例外が rejected Promise になり外側の try/catch で捕まらず unhandled rejection になること・Node v15.0.0 から --unhandled-rejections の既定が throw に変わったこと、for...of による順次実行と map + Promise.all による並行実行・渡した順の結果と fail-fast と残り処理が止まらないこと・allSettled・区切りによる同時実行数の上限、typescript-eslint の no-misused-promises と checksVoidReturn、3 方式の完了順と所要時間と例外を比べる Node スクリプト）（自動選定）

@@ -37,7 +37,7 @@
       <div class="chip-row" id="cat-chips">
         <span class="row-label">カテゴリ</span>
         <button class="chip on" data-cat="">すべて</button>
-        <button class="chip" data-cat="container">Container <span class="chip-count">20</span></button>
+        <button class="chip" data-cat="container">Container <span class="chip-count">21</span></button>
         <button class="chip" data-cat="db">DB <span class="chip-count">19</span></button>
         <button class="chip" data-cat="network">Network <span class="chip-count">19</span></button>
         <button class="chip" data-cat="lang">Lang <span class="chip-count">18</span></button>
@@ -63,6 +63,13 @@
 
     <section class="section month" data-month="2026-12">
       <div class="section-title">2026 年 12 月 <span class="count"></span></div>
+      <div class="card" data-cat="container" data-diff="基礎"
+           data-search="pod を 3 台に増やしたのに、なぜ grpc のリクエストは 1 台にしか届かないのか？ kubernetes の service は接続単位で pod を選び、grpc は 1 本の http/2 接続に全 rpc を多重化するため、pod を増やしても負荷が 1 台に偏る。その仕組みと 3 系統の対策。" data-terms="kube-proxy / HTTP/2 多重化 / ヘッドレス Service / pick_first / round_robin / GOAWAY">
+        <h3><a href="2026-12-07.html">Pod を 3 台に増やしたのに、なぜ gRPC のリクエストは 1 台にしか届かないのか？</a></h3>
+        <div class="summary">Kubernetes の Service は接続単位で Pod を選び、gRPC は 1 本の HTTP/2 接続に全 RPC を多重化するため、Pod を増やしても負荷が 1 台に偏る。その仕組みと 3 系統の対策。</div>
+        <div class="term-hit"></div>
+        <div class="meta"><span class="tag tag-container">Container</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-07</span></div>
+      </div>
       <div class="card" data-cat="dev" data-diff="基礎"
            data-search="スクリプトで cd も export もしたのに、なぜ実行後のターミナルには何も残らないのか？ シェルはスクリプトを子プロセスで実行し、子は親の作業ディレクトリと環境変数のコピーを持つだけなので、cd や export は親に戻らない。source・シェル関数・eval での取り込みという 3 つの回避策まで。" data-terms="プロセス / fork / exec / 環境変数 / source / サブシェル">
         <h3><a href="2026-12-06.html">スクリプトで cd も export もしたのに、なぜ実行後のターミナルには何も残らないのか？</a></h3>

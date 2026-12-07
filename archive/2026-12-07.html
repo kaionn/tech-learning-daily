@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — Pod を 3 台に増やしたのに、なぜ gRPC のリクエストは 1 台にしか届かないのか？</title>
+  <meta name="description" content="Kubernetes の Service は TCP 接続単位で Pod を選ぶ。gRPC は 1 本の接続に全 RPC を載せるので負荷が 1 Pod に偏る。クライアント側分散・接続寿命・L7 プロキシで直す。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — Pod を 3 台に増やしたのに、なぜ gRPC のリクエストは 1 台にしか届かないのか？">
+  <meta property="og:description" content="Kubernetes の Service は TCP 接続単位で Pod を選ぶ。gRPC は 1 本の接続に全 RPC を載せるので負荷が 1 Pod に偏る。クライアント側分散・接続寿命・L7 プロキシで直す。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-07.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-07 (Mon) — 第 143 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-container">Container</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">Pod を 3 台に増やしたのに、なぜ gRPC のリクエストは 1 台にしか届かないのか？</h2>
+      <p class="lead">gRPC サーバーの CPU が張り付いたので、<code>kubectl scale --replicas=3</code> で Pod を増やした。ところがメトリクスを見ると、負荷を背負っているのは最初の 1 台だけで、新しい 2 台はほぼ何もしていない。REST API なら同じ操作で負荷が散ったはずなのに、Service の負荷分散は gRPC のときだけ壊れているのだろうか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>Kubernetes の Service（ClusterIP）が振り分けるのは<strong>リクエストではなく TCP 接続</strong>だ。宛先の Pod は接続を張る瞬間に 1 回だけ決まる。</li>
+          <li>gRPC は HTTP/2 の上で<strong>1 本の長寿命な接続に全 RPC を多重化</strong>するので、1 クライアントの負荷はまるごと 1 Pod に乗り、後から増えた Pod には接続が来ない。</li>
+          <li>対策は、クライアント側で全 Pod に接続して振り分ける（ヘッドレス Service + <code>round_robin</code>）、サーバー側で接続に寿命を付ける（<code>MaxConnectionAge</code>）、L7 プロキシに任せる、の 3 系統だ。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>Service は「接続」を振り分けている</h3>
+        <p>ClusterIP Service の振り分けを担うのは <strong>kube-proxy</strong>（各ノードで動き、Service の仮想 IP 宛ての通信を実在する Pod の IP へ書き換えるルールを設定するコンポーネント）だ。Kubernetes のドキュメントによれば、既定の <code>iptables</code> モードでは、クライアントが Service の仮想 IP に<strong>接続したとき</strong>にルールが働き、バックエンドの Pod がランダムに（セッションアフィニティを設定していればそれに従って）選ばれる。</p>
+        <p>選ばれた後、その TCP 接続のパケットはすべて同じ Pod へ流れ続ける。カーネルの接続追跡が「この接続はこの Pod 行き」と覚えているからで、接続の中身が HTTP なのか、何件のリクエストが乗っているのかを kube-proxy は見ていない。つまり Service の負荷分散の単位は最初から「接続」であり、「リクエスト」ではない。</p>
+        <p>それでも REST API で問題が見えにくいのは、HTTP/1.1 のクライアントが接続プールで複数の接続を並行に張ることが多いからだ。接続が何十本もあれば、それぞれが別々に抽選されるので、結果として Pod 間にほどよく散る。偏りが消えたのではなく、本数の多さで目立たなくなっていただけである。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>HTTP/2 は 1 本の接続に全部載せる</h3>
+        <p>gRPC は HTTP/2 の上で動く。HTTP/2 の<strong>多重化</strong>（1 本の TCP 接続の中に「ストリーム」という独立した通り道を何本も作り、複数のリクエストを同時に流す仕組み）のおかげで、クライアントは接続を増やさずに大量の RPC を並行して送れる。gRPC のクライアントが作る <strong>channel</strong>（接続先ごとの論理的な通信路）は、この 1 本の接続を使い回す設計だ。</p>
+        <pre class="diagram">クライアント Pod（channel 1 つ）
+   │
+   │ TCP 接続は 1 本だけ
+   ▼
+Service grpc-api（ClusterIP）
+   │ 接続を張る瞬間に 1 回だけ抽選
+   ▼
+Pod A ◀── RPC 1, 2, 3, ... 全部
+Pod B     接続なし → 0 件
+Pod C     接続なし → 0 件
+
+後から Pod B, C を足しても、
+既存の接続は Pod A に張り付いたまま</pre>
+        <p>接続を張るのは起動時の 1 回だけなので、抽選も 1 回しか起きない。HTTP/1.1 の接続プールなら効率の都合で避けたい「1 本に集約」が、HTTP/2 ではむしろ設計どおりの使い方であり、それがそのまま L4 の負荷分散と噛み合わない。</p>
+        <p>しかもこの接続はなかなか切れない。gRPC の keepalive ガイドによれば、サーバー側で接続の最大寿命を決める <code>MAX_CONNECTION_AGE</code> の既定値は無限だ。直感的には「Pod を増やせば新しいリクエストは新しい Pod にも行く」と思える。しかし実際は、クライアントが再起動するか接続が何かの理由で切れるまで、新しい Pod には 1 本の接続も届かない。冒頭の「新しい 2 台が遊んでいる」現象はこれで説明が付く。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>役所の入口に案内係がいて、来庁者が建物に入る瞬間に「3 番窓口へ」と行き先を割り振る。案内係が見ているのは「人が入ってきた」ことだけで、その人が何枚の書類を抱えているかは見ない。HTTP/1.1 のクライアントは書類を何人もの使いに分けて持たせるので、使いがそれぞれ別の窓口に割り振られて混雑が散る。gRPC のクライアントは 1 人の使いに書類を全部抱えさせて送り込むので、その 1 人が座った窓口だけが書類の山に埋もれる。新しい窓口を開けても、すでに座っている使いは席を立たない。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>対策 1: クライアントが全 Pod に接続して自分で配る</h3>
+        <p>1 つ目の方向は、振り分けを kube-proxy からクライアントへ移すことだ。まず Service を<strong>ヘッドレス Service</strong>（<code>clusterIP: None</code> を指定し、仮想 IP を持たない Service）にする。仮想 IP が無いので kube-proxy は関与せず、クラスタ DNS は Service 名に対して準備のできた Pod の IP を並べて返す。</p>
+        <pre class="code">apiVersion: v1
+kind: Service
+metadata:
+  name: grpc-api
+spec:
+  clusterIP: None   # 仮想 IP を作らない
+  selector:
+    app: grpc-api
+  ports:
+    - port: 50051</pre>
+        <p>ただし、これだけでは偏りは直らない。gRPC の負荷分散ガイドによれば、クライアントの既定ポリシーは <code>pick_first</code> で、名前解決で得たアドレスを順に試し、最初に繋がった 1 つを使う。複数の IP を受け取っても 1 台にしか送らないのだ。全アドレスに接続して RPC ごとに順番に配る <code>round_robin</code> へ、サービス設定で切り替える必要がある。Go なら次のように書く（grpc-go の公式サンプルと同じ形）。</p>
+        <pre class="code">conn, err := grpc.NewClient(
+  "dns:///grpc-api.default.svc.cluster.local:50051",
+  grpc.WithDefaultServiceConfig(
+    `{"loadBalancingConfig": [{"round_robin":{}}]}`),
+  grpc.WithTransportCredentials(insecure.NewCredentials()),
+)</pre>
+        <p>この方式は余分な中継が無いので速いが、弱点もある。クライアントが Pod の一覧を知るのは名前解決をやり直したときなので、Pod を増やしてから既存クライアントがそれに気づくまでには遅れが出うる。また gRPC のブログが挙げるとおり、言語ごとのクライアント実装に負荷分散の責任を持たせることになる。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>対策 2・3: 接続に寿命を付ける、L7 で配る</h3>
+        <p>2 つ目は、サーバー側で接続を定期的に切らせる方法だ。grpc-go の <code>keepalive.ServerParameters</code> の <code>MaxConnectionAge</code> を設定すると、接続がその時間を超えたときにサーバーが <strong>GOAWAY</strong>（HTTP/2 で「この接続ではもう新しいストリームを受け付けない」と相手に伝えるフレーム）を送る。クライアントは新しい接続を張り直し、そのたびに kube-proxy の抽選がやり直されるので、新しい Pod にも接続が回り始める。gRPC の設計文書 A9 も、この設定の狙いを「L4 ロードバランサへの定期的な再接続を強いて負荷を早く散らすこと」と説明している。</p>
+        <pre class="code">grpc.NewServer(grpc.KeepaliveParams(keepalive.ServerParameters{
+  MaxConnectionAge:      5 * time.Minute,
+  MaxConnectionAgeGrace: 30 * time.Second,
+}))</pre>
+        <p>どちらも既定値は無限で、設定しなければ接続は張られたまま残る。<code>MaxConnectionAge</code> には ±10% のランダムなゆらぎが加わり、全接続が同時に切れて再接続が殺到するのを避ける。<code>MaxConnectionAgeGrace</code> は GOAWAY の後、処理中の RPC が終わるのを待つ追加の猶予で、これを過ぎると接続は強制的に閉じられる。寿命を短くするほど偏りは早く解消するが、再接続の TLS ハンドシェイクなどのコストが増えるので、数分単位から試すのが現実的だ。この方式でも、ある瞬間を切り取れば 1 クライアントは 1 Pod にしか送っていない点は変わらない。</p>
+        <p>3 つ目は、HTTP/2 を理解する <strong>L7 プロキシ</strong>（Envoy や、Linkerd・Istio などのサービスメッシュ）を間に置くことだ。プロキシは接続を終端し、中のストリームを RPC 単位で複数の Pod に配り分ける。アプリのコードは変えずに済むが、gRPC のブログが指摘するとおり、プロキシがデータの通り道に入るぶん中継が 1 段増え、レイテンシは伸びる。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>典型は「HPA で Pod が増えたのに CPU 使用率が下がらない」「1 Pod だけ OOM で落ち、落ちた瞬間に別の 1 Pod へ負荷がまるごと移る」という形で現れる。Pod ごとの RPC 数や CPU をダッシュボードで並べ、特定の Pod だけが突出していたらこの現象を疑う。サーバー側のデプロイ後に偏るのも同じ構造で、ローリングアップデートで古い Pod が消えるたびに接続が残りの Pod へ寄っていく。サービスメッシュをすでに導入している環境なら、メッシュが RPC 単位で配っているはずなので、まずサイドカーが実際に挟まっているかを確かめるとよい。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>kind のクラスタで、Service が「接続単位」で Pod を選ぶことを確かめる。gRPC を使わなくても、HTTP/1.1 の 1 本の接続に複数リクエストを乗せれば同じ構造を観察できる。応答として自分の Pod 名を返すテスト用イメージ <code>agnhost</code> を 3 台並べる。</p>
+        <pre class="code">kind create cluster --name lb-demo
+kubectl create deployment echo --replicas=3 \
+  --image=registry.k8s.io/e2e-test-images/agnhost:2.39 \
+  -- /agnhost netexec --http-port=8080
+kubectl expose deployment echo --port=80 --target-port=8080
+kubectl rollout status deployment/echo
+
+kubectl run client --rm -it --restart=Never \
+  --image=curlimages/curl --command -- sh -c '
+echo "== 毎回新しい接続 =="
+for i in 1 2 3 4 5 6; do
+  curl -s -w "\n" http://echo/hostname
+done
+echo "== 1 本の接続を使い回す =="
+curl -s -w "\n" http://echo/hostname http://echo/hostname \
+  http://echo/hostname http://echo/hostname \
+  http://echo/hostname http://echo/hostname'
+
+kind delete cluster --name lb-demo</pre>
+        <p>前半は <code>curl</code> を 6 回起動するので接続も 6 本になり、Pod 名がばらつくはずだ。後半は 1 つの <code>curl</code> に URL を 6 つ渡しているので、curl は同じ接続を使い回し、6 行とも同じ Pod 名が並ぶ。gRPC の channel が 1 本の接続を使い続けるのは、この後半の状態がずっと続くことに当たる。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">Service はリクエストを 1 件ずつ Pod に振り分けている</span> — kube-proxy が選ぶのは接続を張るときの 1 回だけで、同じ接続に乗ったリクエストはすべて同じ Pod へ行く。HTTP/1.1 で散って見えるのは接続の本数が多いからだ。</li>
+          <li><span class="wrong">ヘッドレス Service にすれば gRPC は自動で負荷分散される</span> — DNS が全 Pod の IP を返しても、クライアントの既定ポリシー <code>pick_first</code> は最初に繋がった 1 台しか使わない。<code>round_robin</code> などへの切り替えが別途要る。</li>
+          <li><span class="wrong"><code>sessionAffinity</code> を設定していないから偏らないはず</span> — アフィニティは「同じクライアント IP を同じ Pod へ」という接続を張る時点の選び方の話で、無効でも 1 本の接続は最初の Pod に張り付いたままになる。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>kube-proxy</dt><dd>各ノードで Service の仮想 IP 宛て通信を Pod の IP へ書き換えるルールを設定するコンポーネント。選択は接続単位。</dd>
+          <dt>HTTP/2 多重化</dt><dd>1 本の TCP 接続の中にストリームを複数作り、リクエストを並行して流す仕組み。</dd>
+          <dt>ヘッドレス Service</dt><dd><code>clusterIP: None</code> の Service。仮想 IP を持たず、DNS が Pod の IP を直接返す。</dd>
+          <dt>pick_first / round_robin</dt><dd>gRPC クライアントの負荷分散ポリシー。前者は最初に繋がった 1 台だけ、後者は全アドレスに接続して RPC ごとに順に配る。既定は前者。</dd>
+          <dt>GOAWAY</dt><dd>HTTP/2 で、この接続では新しいストリームを受け付けないと相手に伝えるフレーム。<code>MaxConnectionAge</code> 到達時にサーバーが送る。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://kubernetes.io/blog/2018/11/07/grpc-load-balancing-on-kubernetes-without-tears/">gRPC Load Balancing on Kubernetes without Tears - Kubernetes Blog</a> — 実際の Node.js アプリで負荷が 1 Pod に寄る様子と、その理由・対策を図付きで追える。</li>
+          <li><a href="https://grpc.io/blog/grpc-load-balancing/">gRPC Load Balancing - gRPC Blog</a> — L4 と L7、プロキシ型とクライアント型の負荷分散の利点と弱点を一覧で比べている。</li>
+          <li><a href="https://pkg.go.dev/google.golang.org/grpc/keepalive">keepalive package - grpc-go</a> — <code>MaxConnectionAge</code> などの既定値・ゆらぎ・GOAWAY の挙動が各フィールドのコメントに書かれている。</li>
+          <li><a href="https://github.com/grpc/proposal/blob/master/A9-server-side-conn-mgt.md">A9: Server-side Connection Management - gRPC Proposal</a> — 接続寿命の設定がなぜ導入されたか、猶予期間がどこから数えられるかの設計上の根拠。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <section class="section recent-articles">
+      <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-12-05.html">forEach の中で await と書いたのに、なぜ処理は終わりを待たずに先へ進むのか？</a></h3>
+        <div class="summary">async 関数は最初の await で Promise を返して戻り、forEach はその Promise を捨てる。そのため待たずに全件が同時に走り、例外も try/catch で捕まらない。for...of と Promise.all での書き直し方まで。</div>
+        <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-05</span></div>
+      </div>
+      <div class="card">
+        <h3><a href="archive/2026-12-04-2.html">負荷試験の p99 は 10ms だったのに、なぜ本番では同じ負荷で数秒待たされるのか？</a></h3>
+        <div class="summary">「返ってきたら次を送る」負荷試験は詰まった時間帯をほとんど記録しない。協調的省略の仕組みと、到着率で負荷をかける k6 の設定を解説する。</div>
+        <div class="meta"><span class="tag tag-perf">Perf</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-04</span></div>
+      </div>
+      <div class="card">
+        <h3><a href="archive/2026-12-04.html">スキーマを渡しただけなのに、なぜ LLM は壊れた JSON を返さなくなるのか？</a></h3>
+        <div class="summary">構造化出力はモデルを賢くするのではなく、スキーマから作った文法で毎トークン「出せる候補」を絞り込み許可外を確率 0 にする仕組みで、max_tokens 切れや拒否では壊れうる。</div>
+        <div class="meta"><span class="tag tag-ai">AI</span><span>🌿 基礎</span><span>⏱ 約 8 分</span><span>2026-12-04</span></div>
+      </div>
+      <div class="card">
+        <h3><a href="archive/2026-12-03.html">set -e と書いたのに、なぜシェルスクリプトはエラーの後も走り続けるのか？</a></h3>
+        <div class="summary">Bash の set -e は結果を条件として使っていない位置の失敗でしか止まらず、if・&amp;&amp;・パイプの途中・コマンド置換の中の失敗を素通りさせる理由と、pipefail・inherit_errexit・明示チェックでの対策。</div>
+        <div class="meta"><span class="tag tag-dev">Dev</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-03</span></div>
+      </div>
+      <div class="recent-more"><a href="./">アーカイブですべて見る →</a></div>
+    </section>
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>
