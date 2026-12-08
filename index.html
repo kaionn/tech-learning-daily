@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tech Learning Daily — Pod を 3 台に増やしたのに、なぜ gRPC のリクエストは 1 台にしか届かないのか？</title>
-  <meta name="description" content="Kubernetes の Service は TCP 接続単位で Pod を選ぶ。gRPC は 1 本の接続に全 RPC を載せるので負荷が 1 Pod に偏る。クライアント側分散・接続寿命・L7 プロキシで直す。">
+  <title>Tech Learning Daily — 見た目は同じ「が」なのに、なぜ文字列比較は一致しないのか？</title>
+  <meta name="description" content="「が」は 1 つの文字としても「か」＋濁点の 2 つとしても書ける。バイト比較はこの違いを区別するため、入力の境界で NFC に揃え、表記ゆれの吸収は NFKC の検索キーで行う。">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Tech Learning Daily">
-  <meta property="og:title" content="Tech Learning Daily — Pod を 3 台に増やしたのに、なぜ gRPC のリクエストは 1 台にしか届かないのか？">
-  <meta property="og:description" content="Kubernetes の Service は TCP 接続単位で Pod を選ぶ。gRPC は 1 本の接続に全 RPC を載せるので負荷が 1 Pod に偏る。クライアント側分散・接続寿命・L7 プロキシで直す。">
+  <meta property="og:title" content="Tech Learning Daily — 見た目は同じ「が」なのに、なぜ文字列比較は一致しないのか？">
+  <meta property="og:description" content="「が」は 1 つの文字としても「か」＋濁点の 2 つとしても書ける。バイト比較はこの違いを区別するため、入力の境界で NFC に揃え、表記ゆれの吸収は NFKC の検索キーで行う。">
   <meta property="og:url" content="https://tech-learn.kaion-lab.com/">
   <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -22,151 +22,141 @@
   <div class="container">
     <header>
       <h1>Tech Learning Daily</h1>
-      <div class="date">2026-12-07 (Mon) — 第 143 号</div>
+      <div class="date">2026-12-08 (Tue) — 第 144 号</div>
       <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
     </header>
 
     <article class="article">
       <div class="meta-bar">
-        <span class="tag tag-container">Container</span>
+        <span class="tag tag-lang">Lang</span>
         <span class="difficulty">🌿 基礎</span>
         <span class="read-time">⏱ 約 7 分</span>
       </div>
-      <h2 class="article-title">Pod を 3 台に増やしたのに、なぜ gRPC のリクエストは 1 台にしか届かないのか？</h2>
-      <p class="lead">gRPC サーバーの CPU が張り付いたので、<code>kubectl scale --replicas=3</code> で Pod を増やした。ところがメトリクスを見ると、負荷を背負っているのは最初の 1 台だけで、新しい 2 台はほぼ何もしていない。REST API なら同じ操作で負荷が散ったはずなのに、Service の負荷分散は gRPC のときだけ壊れているのだろうか。</p>
+      <h2 class="article-title">見た目は同じ「が」なのに、なぜ文字列比較は一致しないのか？</h2>
+      <p class="lead">Mac で作った「データ.csv」をサーバーに置き、Linux 上で <code>ls データ.csv</code> と打ったら「No such file or directory」と返ってきた。<code>ls</code> の一覧には確かに「データ.csv」と表示されているし、手元の Mac では同じコマンドで見つかる。画面上はまったく同じ文字なのに、コンピュータはなぜ別物だと判断したのだろうか。</p>
 
       <div class="tldr">
         <div class="box-title">🎯 3 行まとめ</div>
         <ul>
-          <li>Kubernetes の Service（ClusterIP）が振り分けるのは<strong>リクエストではなく TCP 接続</strong>だ。宛先の Pod は接続を張る瞬間に 1 回だけ決まる。</li>
-          <li>gRPC は HTTP/2 の上で<strong>1 本の長寿命な接続に全 RPC を多重化</strong>するので、1 クライアントの負荷はまるごと 1 Pod に乗り、後から増えた Pod には接続が来ない。</li>
-          <li>対策は、クライアント側で全 Pod に接続して振り分ける（ヘッドレス Service + <code>round_robin</code>）、サーバー側で接続に寿命を付ける（<code>MaxConnectionAge</code>）、L7 プロキシに任せる、の 3 系統だ。</li>
+          <li>Unicode では「が」を<strong>1 つの文字（U+304C）</strong>としても、<strong>「か」＋結合用の濁点（U+304B U+3099）</strong>としても書ける。見た目は同じだがバイト列は違う。</li>
+          <li><code>===</code> や <code>=</code>、Linux のファイル名照合はバイト列を比べるので、両者を別物と判断する。Mac ではファイルシステムが違いを吸収するため、手元では問題が見えにくい。</li>
+          <li>対策は、入力を受け取る境界で <strong>NFC</strong> に揃えること。全角・半角などの表記ゆれまで吸収したい検索では、原文とは別に <strong>NFKC</strong> の検索キーを持つ。</li>
         </ul>
       </div>
 
       <section class="body-section">
-        <h3>Service は「接続」を振り分けている</h3>
-        <p>ClusterIP Service の振り分けを担うのは <strong>kube-proxy</strong>（各ノードで動き、Service の仮想 IP 宛ての通信を実在する Pod の IP へ書き換えるルールを設定するコンポーネント）だ。Kubernetes のドキュメントによれば、既定の <code>iptables</code> モードでは、クライアントが Service の仮想 IP に<strong>接続したとき</strong>にルールが働き、バックエンドの Pod がランダムに（セッションアフィニティを設定していればそれに従って）選ばれる。</p>
-        <p>選ばれた後、その TCP 接続のパケットはすべて同じ Pod へ流れ続ける。カーネルの接続追跡が「この接続はこの Pod 行き」と覚えているからで、接続の中身が HTTP なのか、何件のリクエストが乗っているのかを kube-proxy は見ていない。つまり Service の負荷分散の単位は最初から「接続」であり、「リクエスト」ではない。</p>
-        <p>それでも REST API で問題が見えにくいのは、HTTP/1.1 のクライアントが接続プールで複数の接続を並行に張ることが多いからだ。接続が何十本もあれば、それぞれが別々に抽選されるので、結果として Pod 間にほどよく散る。偏りが消えたのではなく、本数の多さで目立たなくなっていただけである。</p>
+        <h3>「が」は 1 文字とは限らない</h3>
+        <p>Unicode は文字ごとに<strong>コードポイント</strong>（U+304C のような、文字に割り当てられた番号）を定めている。「が」には U+304C という専用の番号がある。一方で Unicode には<strong>結合文字</strong>（直前の文字に重ねて表示される、単独では使わない文字）として「結合用の濁点」U+3099 もあり、「か」（U+304B）の後ろに置くと画面上は「が」と表示される。</p>
+        <p>つまり同じ「が」に 2 通りの書き方がある。1 つの番号で表す形を<strong>合成済み</strong>、ベース文字と結合文字に分けた形を<strong>分解済み</strong>と呼ぶ。UTF-8 にするとバイト列の長さまで変わる。</p>
+        <pre class="diagram">合成済み（NFC）: 3 バイト
+  が
+  U+304C
+  e3 81 8c
+
+分解済み（NFD）: 6 バイト
+  か        ＋ 結合用濁点
+  U+304B    ＋ U+3099
+  e3 81 8b  ＋ e3 82 99
+
+  │ 画面上はどちらも「が」
+  ▼
+=== や = は符号の並びをそのまま比べる
+  → 「違う文字列」と判定</pre>
+        <p>Unicode の規格（UAX #15）は、この 2 つを<strong>正準等価</strong>（同じ抽象的な文字を表し、表示も振る舞いも同じであるべき関係）と定めている。しかし比較演算子は規格の意味論を知らない。JavaScript の <code>===</code> は UTF-16 の並びを、Go の <code>==</code> や PostgreSQL の既定の照合順序はバイト列を比べるだけなので、正準等価な 2 つの文字列を「違う」と判定する。PostgreSQL のドキュメントも、既定の照合順序（deterministic）は<strong>同じバイト列のときだけ</strong>文字列を等しいとみなすと明記している。</p>
       </section>
 
       <section class="body-section">
-        <h3>HTTP/2 は 1 本の接続に全部載せる</h3>
-        <p>gRPC は HTTP/2 の上で動く。HTTP/2 の<strong>多重化</strong>（1 本の TCP 接続の中に「ストリーム」という独立した通り道を何本も作り、複数のリクエストを同時に流す仕組み）のおかげで、クライアントは接続を増やさずに大量の RPC を並行して送れる。gRPC のクライアントが作る <strong>channel</strong>（接続先ごとの論理的な通信路）は、この 1 本の接続を使い回す設計だ。</p>
-        <pre class="diagram">クライアント Pod（channel 1 つ）
-   │
-   │ TCP 接続は 1 本だけ
-   ▼
-Service grpc-api（ClusterIP）
-   │ 接続を張る瞬間に 1 回だけ抽選
-   ▼
-Pod A ◀── RPC 1, 2, 3, ... 全部
-Pod B     接続なし → 0 件
-Pod C     接続なし → 0 件
+        <h3>正規化: どちらかの書き方に揃える</h3>
+        <p>書き方が 2 通りあるなら、比べる前に片方へ揃えればよい。この変換を<strong>Unicode 正規化</strong>と呼び、UAX #15 は 4 つの形式を定めている。日常の開発で最初に覚えるべきは次の 2 つだ。</p>
+        <ul>
+          <li><strong>NFC</strong>: 一度分解してから合成し直す。「か＋濁点」は「が」1 文字になる。Web やデータベースで扱うテキストの多くはこの形で、迷ったらこちらに揃える。</li>
+          <li><strong>NFD</strong>: 分解したままにする。「が」は「か＋濁点」の 2 つになる。</li>
+        </ul>
+        <p>分解済みの文字列はどこから来るのか。代表的な出どころが macOS だ。Mac の旧ファイルシステム HFS+ はファイル名を NFD 系の形式に変換して保存しており、Mac で作られたファイル名やそれを経由した文字列には分解済みの「か＋濁点」が混じることがある。キーボードで「が」と打った文字列は通常 NFC なので、Mac 由来のファイル名と、利用者が検索欄に入力した文字列が食い違う。</p>
+        <p>主要な言語は正規化関数を持っている。JavaScript の <code>normalize()</code> は引数を省略すると NFC になり、Ruby の <code>unicode_normalize</code> も既定は <code>:nfc</code> だ。Python の <code>unicodedata.normalize</code> は形式の指定が必須である。PostgreSQL にも同じ機能がある（サーバーのエンコーディングが UTF8 の場合に限る）。</p>
+        <pre class="code">// JavaScript: 引数なし = NFC
+name.normalize() === query.normalize()
 
-後から Pod B, C を足しても、
-既存の接続は Pod A に張り付いたまま</pre>
-        <p>接続を張るのは起動時の 1 回だけなので、抽選も 1 回しか起きない。HTTP/1.1 の接続プールなら効率の都合で避けたい「1 本に集約」が、HTTP/2 ではむしろ設計どおりの使い方であり、それがそのまま L4 の負荷分散と噛み合わない。</p>
-        <p>しかもこの接続はなかなか切れない。gRPC の keepalive ガイドによれば、サーバー側で接続の最大寿命を決める <code>MAX_CONNECTION_AGE</code> の既定値は無限だ。直感的には「Pod を増やせば新しいリクエストは新しい Pod にも行く」と思える。しかし実際は、クライアントが再起動するか接続が何かの理由で切れるまで、新しい Pod には 1 本の接続も届かない。冒頭の「新しい 2 台が遊んでいる」現象はこれで説明が付く。</p>
+# Ruby: 既定は :nfc
+name.unicode_normalize == query.unicode_normalize
+
+# Python: 形式の指定が必須
+unicodedata.normalize("NFC", name)
+
+-- PostgreSQL: 既定は NFC。NFC 以外を拒否する
+ALTER TABLE files ADD CONSTRAINT name_nfc
+  CHECK (name IS NFC NORMALIZED);</pre>
+        <p>最後の制約を付けると、NFC でない文字列の INSERT はエラーになる。付けない場合、既定の照合順序は「が」と「か＋濁点」を別の値として扱うので、一意制約のある列に見た目が同じ名前を 2 件登録できてしまう。</p>
       </section>
 
       <div class="analogy">
         <div class="box-title">🍱 たとえるなら</div>
-        <p>役所の入口に案内係がいて、来庁者が建物に入る瞬間に「3 番窓口へ」と行き先を割り振る。案内係が見ているのは「人が入ってきた」ことだけで、その人が何枚の書類を抱えているかは見ない。HTTP/1.1 のクライアントは書類を何人もの使いに分けて持たせるので、使いがそれぞれ別の窓口に割り振られて混雑が散る。gRPC のクライアントは 1 人の使いに書類を全部抱えさせて送り込むので、その 1 人が座った窓口だけが書類の山に埋もれる。新しい窓口を開けても、すでに座っている使いは席を立たない。</p>
+        <p>「ガソリン 30 リットル」と書いた伝票と、「ガソリン 30 L」と書いた伝票がある。人が読めば同じ注文だが、伝票の文字を 1 文字ずつ突き合わせる照合係は別の注文として扱う。そこで受付で「単位は L で書き直す」と決めておけば、後ろの工程は文字の突き合わせだけで正しく照合できる。NFC 正規化はこの「受付での書き直し」であり、後段の <code>===</code> や一意制約は、書き直された伝票を前提にした照合係である。</p>
       </div>
 
       <section class="body-section">
-        <h3>対策 1: クライアントが全 Pod に接続して自分で配る</h3>
-        <p>1 つ目の方向は、振り分けを kube-proxy からクライアントへ移すことだ。まず Service を<strong>ヘッドレス Service</strong>（<code>clusterIP: None</code> を指定し、仮想 IP を持たない Service）にする。仮想 IP が無いので kube-proxy は関与せず、クラスタ DNS は Service 名に対して準備のできた Pod の IP を並べて返す。</p>
-        <pre class="code">apiVersion: v1
-kind: Service
-metadata:
-  name: grpc-api
-spec:
-  clusterIP: None   # 仮想 IP を作らない
-  selector:
-    app: grpc-api
-  ports:
-    - port: 50051</pre>
-        <p>ただし、これだけでは偏りは直らない。gRPC の負荷分散ガイドによれば、クライアントの既定ポリシーは <code>pick_first</code> で、名前解決で得たアドレスを順に試し、最初に繋がった 1 つを使う。複数の IP を受け取っても 1 台にしか送らないのだ。全アドレスに接続して RPC ごとに順番に配る <code>round_robin</code> へ、サービス設定で切り替える必要がある。Go なら次のように書く（grpc-go の公式サンプルと同じ形）。</p>
-        <pre class="code">conn, err := grpc.NewClient(
-  "dns:///grpc-api.default.svc.cluster.local:50051",
-  grpc.WithDefaultServiceConfig(
-    `{"loadBalancingConfig": [{"round_robin":{}}]}`),
-  grpc.WithTransportCredentials(insecure.NewCredentials()),
-)</pre>
-        <p>この方式は余分な中継が無いので速いが、弱点もある。クライアントが Pod の一覧を知るのは名前解決をやり直したときなので、Pod を増やしてから既存クライアントがそれに気づくまでには遅れが出うる。また gRPC のブログが挙げるとおり、言語ごとのクライアント実装に負荷分散の責任を持たせることになる。</p>
+        <h3>Mac では見つかるのに Linux では見つからない</h3>
+        <p>冒頭の現象で厄介なのは、手元では再現しないことだ。自分の Mac で同じ操作をすれば見つかるので、Mac 側に問題は無いように思える。しかし実際は、問題を隠しているのが Mac 側である。Mac の現行ファイルシステム APFS は、ファイル名を作成されたときのバイト列のまま保存しつつ、検索時には正規化の違いを無視して照合する。NFC の「データ.csv」で探しても NFD の名前のファイルが見つかるのはこのためだ。</p>
+        <p>Linux の ext4 などはファイル名を単なるバイト列として扱い、正規化の違いを吸収しない。同じファイルを <code>scp</code> や zip でサーバーへ運ぶと、バイト列はそのまま移るが「違いを無視して照合する」性質は移らない。結果として Linux 上ではキーボードから打った NFC の名前で開けなくなる。</p>
+        <p>git にも同じ問題がある。Mac 版 git には <code>core.precomposeUnicode</code> という設定があり、<code>true</code> にすると Mac が分解したファイル名を git が合成済みに戻してから扱う。git のドキュメントは、Mac と Linux・Windows でリポジトリを共有するときに役立つ設定だと説明している。<code>false</code> にするとファイル名のバイト列がそのまま記録されるので、Linux でチェックアウトした人の環境では NFD のファイル名ができ、同じ名前の NFC のファイルと別物として並ぶことがある。</p>
+        <pre class="code">git config --global core.precomposeUnicode true</pre>
       </section>
 
       <section class="body-section">
-        <h3>対策 2・3: 接続に寿命を付ける、L7 で配る</h3>
-        <p>2 つ目は、サーバー側で接続を定期的に切らせる方法だ。grpc-go の <code>keepalive.ServerParameters</code> の <code>MaxConnectionAge</code> を設定すると、接続がその時間を超えたときにサーバーが <strong>GOAWAY</strong>（HTTP/2 で「この接続ではもう新しいストリームを受け付けない」と相手に伝えるフレーム）を送る。クライアントは新しい接続を張り直し、そのたびに kube-proxy の抽選がやり直されるので、新しい Pod にも接続が回り始める。gRPC の設計文書 A9 も、この設定の狙いを「L4 ロードバランサへの定期的な再接続を強いて負荷を早く散らすこと」と説明している。</p>
-        <pre class="code">grpc.NewServer(grpc.KeepaliveParams(keepalive.ServerParameters{
-  MaxConnectionAge:      5 * time.Minute,
-  MaxConnectionAgeGrace: 30 * time.Second,
-}))</pre>
-        <p>どちらも既定値は無限で、設定しなければ接続は張られたまま残る。<code>MaxConnectionAge</code> には ±10% のランダムなゆらぎが加わり、全接続が同時に切れて再接続が殺到するのを避ける。<code>MaxConnectionAgeGrace</code> は GOAWAY の後、処理中の RPC が終わるのを待つ追加の猶予で、これを過ぎると接続は強制的に閉じられる。寿命を短くするほど偏りは早く解消するが、再接続の TLS ハンドシェイクなどのコストが増えるので、数分単位から試すのが現実的だ。この方式でも、ある瞬間を切り取れば 1 クライアントは 1 Pod にしか送っていない点は変わらない。</p>
-        <p>3 つ目は、HTTP/2 を理解する <strong>L7 プロキシ</strong>（Envoy や、Linkerd・Istio などのサービスメッシュ）を間に置くことだ。プロキシは接続を終端し、中のストリームを RPC 単位で複数の Pod に配り分ける。アプリのコードは変えずに済むが、gRPC のブログが指摘するとおり、プロキシがデータの通り道に入るぶん中継が 1 段増え、レイテンシは伸びる。</p>
+        <h3>全角・半角まで揃えたいときは NFKC</h3>
+        <p>「ｶﾞ」（半角カナ）と「ガ」、「Ａ１」と「A1」は NFC では揃わない。これらは正準等価ではなく、UAX #15 が<strong>互換等価</strong>（見た目や働きが違ってもよい、より弱い同一性）と呼ぶ関係だからだ。互換等価まで揃える形式が <strong>NFKC</strong> で、K は compatibility（互換）を表す。NFKC では「ｶﾞ」は「ガ」に、「Ａ１」は「A1」に、「①」は「1」に、「㈱」は「(株)」になる。</p>
+        <p>ただし NFKC は元に戻せない。「①」と「1」の区別も「㈱」の 1 文字性も失われる。UAX #15 自身が、NFKC と NFKD を任意のテキストに無差別に適用してはならないと警告している。また何でも揃うわけではなく、たとえば全角チルダ「～」は「~」になるが、波ダッシュ「〜」は NFKC でも変わらない。</p>
+        <p>実務での使い分けはこうなる。保存する原文は NFC に揃えて表示に使う。表記ゆれを吸収した検索をしたい場合は、原文とは別に NFKC（必要なら小文字化も）した検索キー列を持ち、検索語にも同じ変換をかけて照合する。原文を NFKC で上書きすると、利用者が入力した「①」が二度と元に戻らなくなる。</p>
       </section>
 
       <div class="practical">
         <div class="box-title">💼 実務でどう出会うか</div>
-        <p>典型は「HPA で Pod が増えたのに CPU 使用率が下がらない」「1 Pod だけ OOM で落ち、落ちた瞬間に別の 1 Pod へ負荷がまるごと移る」という形で現れる。Pod ごとの RPC 数や CPU をダッシュボードで並べ、特定の Pod だけが突出していたらこの現象を疑う。サーバー側のデプロイ後に偏るのも同じ構造で、ローリングアップデートで古い Pod が消えるたびに接続が残りの Pod へ寄っていく。サービスメッシュをすでに導入している環境なら、メッシュが RPC 単位で配っているはずなので、まずサイドカーが実際に挟まっているかを確かめるとよい。</p>
+        <p>典型例は、Mac からアップロードされたファイル名やフォルダ名が、検索・重複チェック・S3 のキー照合で一致しないケースだ。コピー＆ペーストされた文字列が分解済みで、ユーザー名の一意チェックをすり抜けることもある。「見た目は同じなのに一致しない」と報告が来たら、まず <code>xxd</code> などでバイト列を見る。濁点の位置に <code>e3 82 99</code>（U+3099）や <code>e3 82 9a</code>（半濁点 U+309A）があれば正規化の問題だ。対策はフォーム・API・ファイル取り込みといった入力の境界で NFC に揃え、DB には <code>IS NFC NORMALIZED</code> の制約を置いて漏れを防ぐことである。</p>
       </div>
 
       <div class="hands-on">
         <div class="box-title">⌨️ 手を動かす（5 分）</div>
-        <p>kind のクラスタで、Service が「接続単位」で Pod を選ぶことを確かめる。gRPC を使わなくても、HTTP/1.1 の 1 本の接続に複数リクエストを乗せれば同じ構造を観察できる。応答として自分の Pod 名を返すテスト用イメージ <code>agnhost</code> を 3 台並べる。</p>
-        <pre class="code">kind create cluster --name lb-demo
-kubectl create deployment echo --replicas=3 \
-  --image=registry.k8s.io/e2e-test-images/agnhost:2.39 \
-  -- /agnhost netexec --http-port=8080
-kubectl expose deployment echo --port=80 --target-port=8080
-kubectl rollout status deployment/echo
+        <p>NFD の名前のファイルを作り、NFC の名前で開けるかを確かめる。続けて Node で 2 つの「が」を比べる。</p>
+        <pre class="code">cd "$(mktemp -d)"
+# か + 結合用濁点(U+3099) の NFD 名で作る
+touch "$(printf 'か\343\202\231.txt')"
+ls が.txt        # キーボードの「が」(NFC) で探す
+ls | xxd | head -1
 
-kubectl run client --rm -it --restart=Never \
-  --image=curlimages/curl --command -- sh -c '
-echo "== 毎回新しい接続 =="
-for i in 1 2 3 4 5 6; do
-  curl -s -w "\n" http://echo/hostname
-done
-echo "== 1 本の接続を使い回す =="
-curl -s -w "\n" http://echo/hostname http://echo/hostname \
-  http://echo/hostname http://echo/hostname \
-  http://echo/hostname http://echo/hostname'
-
-kind delete cluster --name lb-demo</pre>
-        <p>前半は <code>curl</code> を 6 回起動するので接続も 6 本になり、Pod 名がばらつくはずだ。後半は 1 つの <code>curl</code> に URL を 6 つ渡しているので、curl は同じ接続を使い回し、6 行とも同じ Pod 名が並ぶ。gRPC の channel が 1 本の接続を使い続けるのは、この後半の状態がずっと続くことに当たる。</p>
+node -e 'const a="が", b="が";
+console.log(a===b, a.length, b.length,
+  a===b.normalize("NFC"),
+  "ｶﾞＡ１①".normalize("NFKC"))'</pre>
+        <p>既定の APFS の Mac では <code>ls が.txt</code> が成功し、Linux（Docker の Linux コンテナ内など）では「No such file or directory」になるはずだ。<code>xxd</code> ではどちらの環境でも <code>e381 8be3 8299</code> と、「か」と結合用濁点が並んだバイト列が見える。Node は <code>false 1 2 true ガA11</code> と出力する。比較が偽、長さが 1 と 2、NFC に揃えると一致、NFKC で半角カナ・全角英数・丸数字が揃う、という意味だ。</p>
       </div>
 
       <div class="misconceptions">
         <div class="box-title">🙅 よくある誤解</div>
         <ul>
-          <li><span class="wrong">Service はリクエストを 1 件ずつ Pod に振り分けている</span> — kube-proxy が選ぶのは接続を張るときの 1 回だけで、同じ接続に乗ったリクエストはすべて同じ Pod へ行く。HTTP/1.1 で散って見えるのは接続の本数が多いからだ。</li>
-          <li><span class="wrong">ヘッドレス Service にすれば gRPC は自動で負荷分散される</span> — DNS が全 Pod の IP を返しても、クライアントの既定ポリシー <code>pick_first</code> は最初に繋がった 1 台しか使わない。<code>round_robin</code> などへの切り替えが別途要る。</li>
-          <li><span class="wrong"><code>sessionAffinity</code> を設定していないから偏らないはず</span> — アフィニティは「同じクライアント IP を同じ Pod へ」という接続を張る時点の選び方の話で、無効でも 1 本の接続は最初の Pod に張り付いたままになる。</li>
+          <li><span class="wrong">UTF-8 に統一すれば同じ文字は同じバイト列になる</span> — UTF-8 は「コードポイントをどうバイトにするか」を決めるだけで、「が」を 1 つのコードポイントで書くか 2 つで書くかは決めない。正規化は文字コードとは別の層の問題である。</li>
+          <li><span class="wrong">とりあえず全部 NFKC にしておけば安全</span> — NFKC は「①→1」「㈱→(株)」のように情報を捨てる変換で、元に戻せない。原文は NFC で保存し、NFKC は検索キーなど比較専用の値に限って使う。</li>
+          <li><span class="wrong">手元の Mac で再現しないのでデータの問題ではない</span> — APFS は正規化の違いを無視して照合するので、Mac 上では問題が隠れる。バイト列で比べる Linux やデータベースに移った時点で初めて表面化する。</li>
         </ul>
       </div>
 
       <div class="glossary">
         <div class="box-title">📖 用語ミニ辞典</div>
         <dl>
-          <dt>kube-proxy</dt><dd>各ノードで Service の仮想 IP 宛て通信を Pod の IP へ書き換えるルールを設定するコンポーネント。選択は接続単位。</dd>
-          <dt>HTTP/2 多重化</dt><dd>1 本の TCP 接続の中にストリームを複数作り、リクエストを並行して流す仕組み。</dd>
-          <dt>ヘッドレス Service</dt><dd><code>clusterIP: None</code> の Service。仮想 IP を持たず、DNS が Pod の IP を直接返す。</dd>
-          <dt>pick_first / round_robin</dt><dd>gRPC クライアントの負荷分散ポリシー。前者は最初に繋がった 1 台だけ、後者は全アドレスに接続して RPC ごとに順に配る。既定は前者。</dd>
-          <dt>GOAWAY</dt><dd>HTTP/2 で、この接続では新しいストリームを受け付けないと相手に伝えるフレーム。<code>MaxConnectionAge</code> 到達時にサーバーが送る。</dd>
+          <dt>コードポイント</dt><dd>Unicode が各文字に割り当てた番号（例: 「が」は U+304C）。</dd>
+          <dt>結合文字</dt><dd>直前の文字に重ねて表示される文字。結合用の濁点 U+3099 など。</dd>
+          <dt>正準等価</dt><dd>同じ抽象的な文字を表し、表示も振る舞いも同じであるべき文字列どうしの関係。</dd>
+          <dt>NFC / NFD</dt><dd>正準等価な表現を、合成済みに揃える形式（NFC）と分解済みに揃える形式（NFD）。</dd>
+          <dt>NFKC</dt><dd>互換等価（全角と半角、①と 1 など）まで揃えてから合成する形式。元に戻せない。</dd>
         </dl>
       </div>
 
       <div class="further-reading">
         <div class="box-title">🔗 もっと深く</div>
         <ul>
-          <li><a href="https://kubernetes.io/blog/2018/11/07/grpc-load-balancing-on-kubernetes-without-tears/">gRPC Load Balancing on Kubernetes without Tears - Kubernetes Blog</a> — 実際の Node.js アプリで負荷が 1 Pod に寄る様子と、その理由・対策を図付きで追える。</li>
-          <li><a href="https://grpc.io/blog/grpc-load-balancing/">gRPC Load Balancing - gRPC Blog</a> — L4 と L7、プロキシ型とクライアント型の負荷分散の利点と弱点を一覧で比べている。</li>
-          <li><a href="https://pkg.go.dev/google.golang.org/grpc/keepalive">keepalive package - grpc-go</a> — <code>MaxConnectionAge</code> などの既定値・ゆらぎ・GOAWAY の挙動が各フィールドのコメントに書かれている。</li>
-          <li><a href="https://github.com/grpc/proposal/blob/master/A9-server-side-conn-mgt.md">A9: Server-side Connection Management - gRPC Proposal</a> — 接続寿命の設定がなぜ導入されたか、猶予期間がどこから数えられるかの設計上の根拠。</li>
+          <li><a href="https://unicode.org/reports/tr15/">UAX #15: Unicode Normalization Forms</a> — 正準等価と互換等価の定義、4 形式の違い、NFKC を無差別に使うべきでない理由の一次情報。</li>
+          <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/normalize">MDN: String.prototype.normalize()</a> — 既定が NFC であることと、各形式で長さが変わる例を手元で試せる。</li>
+          <li><a href="https://www.postgresql.org/docs/current/collation.html">PostgreSQL: Collation Support</a> — 既定の照合順序がバイト列で比較することと、正規化形式の違いを吸収する nondeterministic collation の説明。</li>
+          <li><a href="https://git-scm.com/docs/git-config#Documentation/git-config.txt-coreprecomposeUnicode">git-config: core.precomposeUnicode</a> — Mac で分解されたファイル名を git が合成し直す設定の公式説明。</li>
         </ul>
       </div>
     </article>
@@ -174,6 +164,11 @@ kind delete cluster --name lb-demo</pre>
     <!-- recent:start -->
     <section class="section recent-articles">
       <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-12-07.html">Pod を 3 台に増やしたのに、なぜ gRPC のリクエストは 1 台にしか届かないのか？</a></h3>
+        <div class="summary">Kubernetes の Service は接続単位で Pod を選び、gRPC は 1 本の HTTP/2 接続に全 RPC を多重化するため、Pod を増やしても負荷が 1 台に偏る。その仕組みと 3 系統の対策。</div>
+        <div class="meta"><span class="tag tag-container">Container</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-07</span></div>
+      </div>
       <div class="card">
         <h3><a href="archive/2026-12-06.html">スクリプトで cd も export もしたのに、なぜ実行後のターミナルには何も残らないのか？</a></h3>
         <div class="summary">シェルはスクリプトを子プロセスで実行し、子は親の作業ディレクトリと環境変数のコピーを持つだけなので、cd や export は親に戻らない。source・シェル関数・eval での取り込みという 3 つの回避策まで。</div>
@@ -188,11 +183,6 @@ kind delete cluster --name lb-demo</pre>
         <h3><a href="archive/2026-12-04-2.html">負荷試験の p99 は 10ms だったのに、なぜ本番では同じ負荷で数秒待たされるのか？</a></h3>
         <div class="summary">「返ってきたら次を送る」負荷試験は詰まった時間帯をほとんど記録しない。協調的省略の仕組みと、到着率で負荷をかける k6 の設定を解説する。</div>
         <div class="meta"><span class="tag tag-perf">Perf</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-04</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-12-04.html">スキーマを渡しただけなのに、なぜ LLM は壊れた JSON を返さなくなるのか？</a></h3>
-        <div class="summary">構造化出力はモデルを賢くするのではなく、スキーマから作った文法で毎トークン「出せる候補」を絞り込み許可外を確率 0 にする仕組みで、max_tokens 切れや拒否では壊れうる。</div>
-        <div class="meta"><span class="tag tag-ai">AI</span><span>🌿 基礎</span><span>⏱ 約 8 分</span><span>2026-12-04</span></div>
       </div>
       <div class="recent-more"><a href="archive/">アーカイブですべて見る →</a></div>
     </section>

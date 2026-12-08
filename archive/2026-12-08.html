@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — 見た目は同じ「が」なのに、なぜ文字列比較は一致しないのか？</title>
+  <meta name="description" content="「が」は 1 つの文字としても「か」＋濁点の 2 つとしても書ける。バイト比較はこの違いを区別するため、入力の境界で NFC に揃え、表記ゆれの吸収は NFKC の検索キーで行う。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — 見た目は同じ「が」なのに、なぜ文字列比較は一致しないのか？">
+  <meta property="og:description" content="「が」は 1 つの文字としても「か」＋濁点の 2 つとしても書ける。バイト比較はこの違いを区別するため、入力の境界で NFC に揃え、表記ゆれの吸収は NFKC の検索キーで行う。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-08.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-08 (Tue) — 第 144 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-lang">Lang</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">見た目は同じ「が」なのに、なぜ文字列比較は一致しないのか？</h2>
+      <p class="lead">Mac で作った「データ.csv」をサーバーに置き、Linux 上で <code>ls データ.csv</code> と打ったら「No such file or directory」と返ってきた。<code>ls</code> の一覧には確かに「データ.csv」と表示されているし、手元の Mac では同じコマンドで見つかる。画面上はまったく同じ文字なのに、コンピュータはなぜ別物だと判断したのだろうか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>Unicode では「が」を<strong>1 つの文字（U+304C）</strong>としても、<strong>「か」＋結合用の濁点（U+304B U+3099）</strong>としても書ける。見た目は同じだがバイト列は違う。</li>
+          <li><code>===</code> や <code>=</code>、Linux のファイル名照合はバイト列を比べるので、両者を別物と判断する。Mac ではファイルシステムが違いを吸収するため、手元では問題が見えにくい。</li>
+          <li>対策は、入力を受け取る境界で <strong>NFC</strong> に揃えること。全角・半角などの表記ゆれまで吸収したい検索では、原文とは別に <strong>NFKC</strong> の検索キーを持つ。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>「が」は 1 文字とは限らない</h3>
+        <p>Unicode は文字ごとに<strong>コードポイント</strong>（U+304C のような、文字に割り当てられた番号）を定めている。「が」には U+304C という専用の番号がある。一方で Unicode には<strong>結合文字</strong>（直前の文字に重ねて表示される、単独では使わない文字）として「結合用の濁点」U+3099 もあり、「か」（U+304B）の後ろに置くと画面上は「が」と表示される。</p>
+        <p>つまり同じ「が」に 2 通りの書き方がある。1 つの番号で表す形を<strong>合成済み</strong>、ベース文字と結合文字に分けた形を<strong>分解済み</strong>と呼ぶ。UTF-8 にするとバイト列の長さまで変わる。</p>
+        <pre class="diagram">合成済み（NFC）: 3 バイト
+  が
+  U+304C
+  e3 81 8c
+
+分解済み（NFD）: 6 バイト
+  か        ＋ 結合用濁点
+  U+304B    ＋ U+3099
+  e3 81 8b  ＋ e3 82 99
+
+  │ 画面上はどちらも「が」
+  ▼
+=== や = は符号の並びをそのまま比べる
+  → 「違う文字列」と判定</pre>
+        <p>Unicode の規格（UAX #15）は、この 2 つを<strong>正準等価</strong>（同じ抽象的な文字を表し、表示も振る舞いも同じであるべき関係）と定めている。しかし比較演算子は規格の意味論を知らない。JavaScript の <code>===</code> は UTF-16 の並びを、Go の <code>==</code> や PostgreSQL の既定の照合順序はバイト列を比べるだけなので、正準等価な 2 つの文字列を「違う」と判定する。PostgreSQL のドキュメントも、既定の照合順序（deterministic）は<strong>同じバイト列のときだけ</strong>文字列を等しいとみなすと明記している。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>正規化: どちらかの書き方に揃える</h3>
+        <p>書き方が 2 通りあるなら、比べる前に片方へ揃えればよい。この変換を<strong>Unicode 正規化</strong>と呼び、UAX #15 は 4 つの形式を定めている。日常の開発で最初に覚えるべきは次の 2 つだ。</p>
+        <ul>
+          <li><strong>NFC</strong>: 一度分解してから合成し直す。「か＋濁点」は「が」1 文字になる。Web やデータベースで扱うテキストの多くはこの形で、迷ったらこちらに揃える。</li>
+          <li><strong>NFD</strong>: 分解したままにする。「が」は「か＋濁点」の 2 つになる。</li>
+        </ul>
+        <p>分解済みの文字列はどこから来るのか。代表的な出どころが macOS だ。Mac の旧ファイルシステム HFS+ はファイル名を NFD 系の形式に変換して保存しており、Mac で作られたファイル名やそれを経由した文字列には分解済みの「か＋濁点」が混じることがある。キーボードで「が」と打った文字列は通常 NFC なので、Mac 由来のファイル名と、利用者が検索欄に入力した文字列が食い違う。</p>
+        <p>主要な言語は正規化関数を持っている。JavaScript の <code>normalize()</code> は引数を省略すると NFC になり、Ruby の <code>unicode_normalize</code> も既定は <code>:nfc</code> だ。Python の <code>unicodedata.normalize</code> は形式の指定が必須である。PostgreSQL にも同じ機能がある（サーバーのエンコーディングが UTF8 の場合に限る）。</p>
+        <pre class="code">// JavaScript: 引数なし = NFC
+name.normalize() === query.normalize()
+
+# Ruby: 既定は :nfc
+name.unicode_normalize == query.unicode_normalize
+
+# Python: 形式の指定が必須
+unicodedata.normalize("NFC", name)
+
+-- PostgreSQL: 既定は NFC。NFC 以外を拒否する
+ALTER TABLE files ADD CONSTRAINT name_nfc
+  CHECK (name IS NFC NORMALIZED);</pre>
+        <p>最後の制約を付けると、NFC でない文字列の INSERT はエラーになる。付けない場合、既定の照合順序は「が」と「か＋濁点」を別の値として扱うので、一意制約のある列に見た目が同じ名前を 2 件登録できてしまう。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>「ガソリン 30 リットル」と書いた伝票と、「ガソリン 30 L」と書いた伝票がある。人が読めば同じ注文だが、伝票の文字を 1 文字ずつ突き合わせる照合係は別の注文として扱う。そこで受付で「単位は L で書き直す」と決めておけば、後ろの工程は文字の突き合わせだけで正しく照合できる。NFC 正規化はこの「受付での書き直し」であり、後段の <code>===</code> や一意制約は、書き直された伝票を前提にした照合係である。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>Mac では見つかるのに Linux では見つからない</h3>
+        <p>冒頭の現象で厄介なのは、手元では再現しないことだ。自分の Mac で同じ操作をすれば見つかるので、Mac 側に問題は無いように思える。しかし実際は、問題を隠しているのが Mac 側である。Mac の現行ファイルシステム APFS は、ファイル名を作成されたときのバイト列のまま保存しつつ、検索時には正規化の違いを無視して照合する。NFC の「データ.csv」で探しても NFD の名前のファイルが見つかるのはこのためだ。</p>
+        <p>Linux の ext4 などはファイル名を単なるバイト列として扱い、正規化の違いを吸収しない。同じファイルを <code>scp</code> や zip でサーバーへ運ぶと、バイト列はそのまま移るが「違いを無視して照合する」性質は移らない。結果として Linux 上ではキーボードから打った NFC の名前で開けなくなる。</p>
+        <p>git にも同じ問題がある。Mac 版 git には <code>core.precomposeUnicode</code> という設定があり、<code>true</code> にすると Mac が分解したファイル名を git が合成済みに戻してから扱う。git のドキュメントは、Mac と Linux・Windows でリポジトリを共有するときに役立つ設定だと説明している。<code>false</code> にするとファイル名のバイト列がそのまま記録されるので、Linux でチェックアウトした人の環境では NFD のファイル名ができ、同じ名前の NFC のファイルと別物として並ぶことがある。</p>
+        <pre class="code">git config --global core.precomposeUnicode true</pre>
+      </section>
+
+      <section class="body-section">
+        <h3>全角・半角まで揃えたいときは NFKC</h3>
+        <p>「ｶﾞ」（半角カナ）と「ガ」、「Ａ１」と「A1」は NFC では揃わない。これらは正準等価ではなく、UAX #15 が<strong>互換等価</strong>（見た目や働きが違ってもよい、より弱い同一性）と呼ぶ関係だからだ。互換等価まで揃える形式が <strong>NFKC</strong> で、K は compatibility（互換）を表す。NFKC では「ｶﾞ」は「ガ」に、「Ａ１」は「A1」に、「①」は「1」に、「㈱」は「(株)」になる。</p>
+        <p>ただし NFKC は元に戻せない。「①」と「1」の区別も「㈱」の 1 文字性も失われる。UAX #15 自身が、NFKC と NFKD を任意のテキストに無差別に適用してはならないと警告している。また何でも揃うわけではなく、たとえば全角チルダ「～」は「~」になるが、波ダッシュ「〜」は NFKC でも変わらない。</p>
+        <p>実務での使い分けはこうなる。保存する原文は NFC に揃えて表示に使う。表記ゆれを吸収した検索をしたい場合は、原文とは別に NFKC（必要なら小文字化も）した検索キー列を持ち、検索語にも同じ変換をかけて照合する。原文を NFKC で上書きすると、利用者が入力した「①」が二度と元に戻らなくなる。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>典型例は、Mac からアップロードされたファイル名やフォルダ名が、検索・重複チェック・S3 のキー照合で一致しないケースだ。コピー＆ペーストされた文字列が分解済みで、ユーザー名の一意チェックをすり抜けることもある。「見た目は同じなのに一致しない」と報告が来たら、まず <code>xxd</code> などでバイト列を見る。濁点の位置に <code>e3 82 99</code>（U+3099）や <code>e3 82 9a</code>（半濁点 U+309A）があれば正規化の問題だ。対策はフォーム・API・ファイル取り込みといった入力の境界で NFC に揃え、DB には <code>IS NFC NORMALIZED</code> の制約を置いて漏れを防ぐことである。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>NFD の名前のファイルを作り、NFC の名前で開けるかを確かめる。続けて Node で 2 つの「が」を比べる。</p>
+        <pre class="code">cd "$(mktemp -d)"
+# か + 結合用濁点(U+3099) の NFD 名で作る
+touch "$(printf 'か\343\202\231.txt')"
+ls が.txt        # キーボードの「が」(NFC) で探す
+ls | xxd | head -1
+
+node -e 'const a="が", b="が";
+console.log(a===b, a.length, b.length,
+  a===b.normalize("NFC"),
+  "ｶﾞＡ１①".normalize("NFKC"))'</pre>
+        <p>既定の APFS の Mac では <code>ls が.txt</code> が成功し、Linux（Docker の Linux コンテナ内など）では「No such file or directory」になるはずだ。<code>xxd</code> ではどちらの環境でも <code>e381 8be3 8299</code> と、「か」と結合用濁点が並んだバイト列が見える。Node は <code>false 1 2 true ガA11</code> と出力する。比較が偽、長さが 1 と 2、NFC に揃えると一致、NFKC で半角カナ・全角英数・丸数字が揃う、という意味だ。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">UTF-8 に統一すれば同じ文字は同じバイト列になる</span> — UTF-8 は「コードポイントをどうバイトにするか」を決めるだけで、「が」を 1 つのコードポイントで書くか 2 つで書くかは決めない。正規化は文字コードとは別の層の問題である。</li>
+          <li><span class="wrong">とりあえず全部 NFKC にしておけば安全</span> — NFKC は「①→1」「㈱→(株)」のように情報を捨てる変換で、元に戻せない。原文は NFC で保存し、NFKC は検索キーなど比較専用の値に限って使う。</li>
+          <li><span class="wrong">手元の Mac で再現しないのでデータの問題ではない</span> — APFS は正規化の違いを無視して照合するので、Mac 上では問題が隠れる。バイト列で比べる Linux やデータベースに移った時点で初めて表面化する。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>コードポイント</dt><dd>Unicode が各文字に割り当てた番号（例: 「が」は U+304C）。</dd>
+          <dt>結合文字</dt><dd>直前の文字に重ねて表示される文字。結合用の濁点 U+3099 など。</dd>
+          <dt>正準等価</dt><dd>同じ抽象的な文字を表し、表示も振る舞いも同じであるべき文字列どうしの関係。</dd>
+          <dt>NFC / NFD</dt><dd>正準等価な表現を、合成済みに揃える形式（NFC）と分解済みに揃える形式（NFD）。</dd>
+          <dt>NFKC</dt><dd>互換等価（全角と半角、①と 1 など）まで揃えてから合成する形式。元に戻せない。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://unicode.org/reports/tr15/">UAX #15: Unicode Normalization Forms</a> — 正準等価と互換等価の定義、4 形式の違い、NFKC を無差別に使うべきでない理由の一次情報。</li>
+          <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/normalize">MDN: String.prototype.normalize()</a> — 既定が NFC であることと、各形式で長さが変わる例を手元で試せる。</li>
+          <li><a href="https://www.postgresql.org/docs/current/collation.html">PostgreSQL: Collation Support</a> — 既定の照合順序がバイト列で比較することと、正規化形式の違いを吸収する nondeterministic collation の説明。</li>
+          <li><a href="https://git-scm.com/docs/git-config#Documentation/git-config.txt-coreprecomposeUnicode">git-config: core.precomposeUnicode</a> — Mac で分解されたファイル名を git が合成し直す設定の公式説明。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>
