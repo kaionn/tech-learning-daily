@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-08T16:13:10+09:00</updated>
+  <updated>2026-12-09T14:59:45+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>reset --hard で消したはずなのに、なぜ git のコミットは reflog から戻せるのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-09.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-09.html</id>
+    <updated>2026-12-09T14:59:45+09:00</updated>
+    <summary>reset --hard が動かすのはブランチの名札だけでコミット本体は残り、名札の移動記録 reflog から旧位置を拾えば戻せる。ただし reflog はローカル専用で期限があり、未コミットの変更は対象外。</summary>
+  </entry>
   <entry>
     <title>見た目は同じ「が」なのに、なぜ文字列比較は一致しないのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-08.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-11-26.html</id>
     <updated>2026-11-26T12:42:14+09:00</updated>
     <summary>SSH はホスト鍵の署名と known_hosts の記録を照合してサーバーの本人確認をする。初回の yes は信頼の登録で、鍵の不一致は中間者攻撃と区別できないため拒否される。</summary>
-  </entry>
-  <entry>
-    <title>巨大なログを rm したのに、なぜ df の空き容量は 1 バイトも増えないのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-11-25.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-11-25.html</id>
-    <updated>2026-11-25T13:24:49+09:00</updated>
-    <summary>rm が消すのは名前だけで、プロセスが開いている間はファイルの実体が残る。lsof +L1 での発見、/proc 経由の切り詰め、logrotate の create と copytruncate の違いを解説。</summary>
   </entry>
 </feed>

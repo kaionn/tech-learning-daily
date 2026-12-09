@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — reset --hard で消したはずなのに、なぜ git のコミットは reflog から戻せるのか？</title>
+  <meta name="description" content="reset --hard が書き換えるのはブランチという名札だけで、コミット本体はオブジェクトDBに残り、名札の移動履歴 reflog から辿り直せる。戻せる期限と戻せないものを整理する。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — reset --hard で消したはずなのに、なぜ git のコミットは reflog から戻せるのか？">
+  <meta property="og:description" content="reset --hard が書き換えるのはブランチという名札だけで、コミット本体はオブジェクトDBに残り、名札の移動履歴 reflog から辿り直せる。戻せる期限と戻せないものを整理する。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-09.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-09 (Wed) — 第 145 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-dev">Dev</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">reset --hard で消したはずなのに、なぜ git のコミットは reflog から戻せるのか？</h2>
+      <p class="lead">間違えて <code>git reset --hard HEAD~3</code> を叩き、半日分のコミットが <code>git log</code> から消えた。青ざめて検索すると「<code>git reflog</code> を見れば戻せる」と書いてあり、本当に一行で元通りになった。「消えた」はずのものが、なぜ戻ってくるのだろうか。そして、どこまでなら戻せるのだろうか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li><code>reset --hard</code> が書き換えるのは「ブランチがどのコミットを指すか」という<strong>名札の位置</strong>だけで、コミット本体はリポジトリ内にそのまま残る。</li>
+          <li>git は名札が動くたびに「どこからどこへ動いたか」を <strong>reflog</strong> に追記している。そこから旧位置のハッシュを拾えば、名札を戻すだけで復元できる。</li>
+          <li>reflog はローカル専用で期限がある（到達できない記録は既定 30 日）。<strong>一度もコミットしていない変更</strong>は reflog の対象外で、<code>reset --hard</code> で失うと戻せないことが多い。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>ブランチは「コミットを指す名札」にすぎない</h3>
+        <p>git のコミットは、リポジトリの <code>.git/objects</code> に保存される<strong>オブジェクト</strong>（中身から計算したハッシュ値を名前にしたファイル）の一種である。コミットオブジェクトは「スナップショット」と「親コミットのハッシュ」を持ち、親を辿ることで履歴の鎖になる。</p>
+        <p>一方の<strong>ブランチ</strong>は、ある 1 つのコミットのハッシュを書いただけの小さな参照である。<code>main</code> が「今どのコミットを指しているか」が変わるだけで、コミットの鎖そのものは追記しかされない。<code>git log</code> は「ブランチが指すコミットから親を辿って見えるもの」を表示しているにすぎない。</p>
+        <p>だから <code>git reset --hard HEAD~3</code> の正体は、「<code>main</code> の名札を 3 つ前のコミットに付け替え、作業ツリーとインデックスをそのコミットの内容で上書きする」操作である。新しい 3 コミットは名札から辿れなくなったので <code>git log</code> に出ないが、オブジェクトとしては残っている。消えたように見えるのは、見るための入口を失ったからだ。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>reflog：名札が動いた記録</h3>
+        <p>入口を失ったコミットをどうやって見つけるのか。ここで効くのが <strong>reflog</strong>（reference log）である。git は <code>commit</code>・<code>reset</code>・<code>checkout</code>・<code>rebase</code> などでブランチや <code>HEAD</code> の指す先が変わるたびに、「旧ハッシュ・新ハッシュ・日時・理由」を 1 行ずつ <code>.git/logs/</code> 配下のファイルに追記している。</p>
+        <pre class="diagram">reset --hard HEAD~3 の前後
+
+ A ─ B ─ C ─ D ─ E
+     ▲           ▲
+     │           └─ 前: main
+     └─ 後: main
+
+ C・D・E は main から辿れない
+ → git log には出ない
+ → でもオブジェクトは残る
+
+.git/logs/HEAD（追記のみ）
+┌──────────────────────────────┐
+│ ... B → C  commit: ...       │
+│ ... C → D  commit: ...       │
+│ ... D → E  commit: ...       │
+│ ... E → B  reset: moving to  │
+└──────────────────────────────┘
+  最後の行の「E」が戻り先</pre>
+        <p><code>git reflog</code> はこのログを新しい順に表示し、各行に <code>HEAD@{0}</code>、<code>HEAD@{1}</code> という番号を振る。<code>HEAD@{1}</code> は「1 回前の移動より前に HEAD がいた場所」の意味で、reset 直後ならちょうど reset 前のコミットを指す。<code>main@{one.week.ago}</code> のように時刻でも指定できる。</p>
+        <pre class="code">git reflog
+# 例: b1c2d3e HEAD@{0}: reset: moving to HEAD~3
+#     9f8e7d6 HEAD@{1}: commit: 決済画面のバリデーション
+
+git branch rescue HEAD@{1}   # 旧位置に新しい名札を付ける
+# または main ごと戻す
+git reset --hard HEAD@{1}</pre>
+        <p>復元はコミットを「作り直す」のではなく、残っていたコミットに名札を付け直すだけである。<code>git branch rescue HEAD@{1}</code> なら現在の <code>main</code> に触れずに救出できるので、どれが正しい戻り先か自信がない時はこちらが安全だ。なお <code>reset</code> は実行前の先端を <code>ORIG_HEAD</code> にも保存するため、直後なら <code>git reset --hard ORIG_HEAD</code> でも戻れる。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>図書館の本棚と貸出カードの関係に近い。コミットは書庫に並ぶ本で、ブランチは「今月のおすすめ」と書かれた札だ。<code>reset --hard</code> は札を別の本に差し替えるだけで、元の本は書庫から捨てられていない。reflog は「札をいつ、どの本からどの本へ移したか」を書き留めた司書の業務日誌で、日誌を見れば元の本の棚番号が分かる。ただし書庫は定期的に「どの札にも日誌にも載っていない本」を処分する。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>いつまで戻せるのか：reflog の期限と gc</h3>
+        <p>永遠に戻せるように思える。しかし実際には期限がある。どの名札からも辿れないオブジェクトは <code>git gc</code>（不要なオブジェクトを掃除・圧縮するコマンド）の回収対象になる。gc は手で叩かなくても、オブジェクトを作る一般的な操作のついでに「リポジトリが大きく育った」と判断されると自動で走る。</p>
+        <p>gc は reflog から参照されているオブジェクトを消さない。つまり「reflog の行が残っている間」が猶予期間になる。その行の寿命を決めるのが次の 2 つの設定である。</p>
+        <pre class="code"># 既定値（git-gc のドキュメントより）
+git config gc.reflogExpire              # 未設定なら 90 日
+git config gc.reflogExpireUnreachable   # 未設定なら 30 日
+git config gc.pruneExpire               # 未設定なら 2 週間</pre>
+        <p><code>gc.reflogExpire</code> は現在のブランチ先端から辿れるコミットの記録、<code>gc.reflogExpireUnreachable</code> は辿れないコミットの記録の寿命である。<code>reset --hard</code> で捨てたコミットは後者に当たるので、既定では約 30 日でその行が消える。行が消えたオブジェクトは、さらに <code>gc.pruneExpire</code> の猶予を過ぎてから実際に削除される。辿れない記録の寿命が短いのは、amend や rebase 前の古いコミットは普段は要らないものなので早めに片付けたい、という設計判断による。救出が必要なら、思い出した時点ですぐ <code>git branch</code> で名札を付けておくのが安全だ。名札が付いた時点でそのコミットは gc の対象から外れるからだ。</p>
+        <p>reflog の行が消えた後でも、オブジェクトが prune される前なら <code>git fsck --full</code> が「どこからも指されていない」<code>dangling commit</code> として表示することがある。ここから見つけたハッシュにも <code>git branch</code> で名札を付ければ戻せる。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>reflog でも戻せないもの</h3>
+        <p>reflog が記録するのは「名札の移動」なので、名札が一度も指したことのない状態は記録されない。代表例が<strong>まだコミットしていない作業ツリーの変更</strong>である。<code>reset --hard</code> は作業ツリーのファイルを指定コミットの内容で上書きするため、未コミットの編集はそこで失われる。ただし <code>git add</code> 済みだったファイルは中身がオブジェクトとして書き込まれているので、<code>git fsck</code> の <code>dangling blob</code> から内容だけ拾える場合がある。</p>
+        <p>もう 1 つの落とし穴は、reflog が<strong>ローカルのリポジトリにだけある</strong>ことだ。reflog は <code>.git/logs/</code> のファイルで、git の公式説明も「ローカルリポジトリで」ブランチの先端が更新された記録だとしている。別のマシンで clone し直したリポジトリには、あなたの手元での reset の記録は無い。また reflog を自動で作る <code>core.logAllRefUpdates</code> は作業ツリーのあるリポジトリでは既定で有効だが、bare リポジトリ（作業ツリーを持たないサーバー側の形式）では既定で無効である。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>最も多いのは、rebase のコンフリクト解消に失敗した、<code>reset --hard</code> の戻し先を 1 つ間違えた、<code>git commit --amend</code> で前のコミットを上書きしてしまった、という場面だ。どれも名札の移動なので、慌てて作業を重ねる前に <code>git reflog</code> で直前の位置を確認し、<code>git branch rescue &lt;ハッシュ&gt;</code> で退避するのが定石になる。逆に、リスクの高い操作の前に <code>git stash</code> や一時コミットで「変更をオブジェクトにしておく」習慣があれば、未コミット変更を失う事故も reflog の救出範囲に入れられる。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>使い捨てのリポジトリで 3 回コミットし、<code>reset --hard</code> で 2 つ消してから reflog で救出する。</p>
+        <pre class="code">cd "$(mktemp -d)" &amp;&amp; git init -q
+for m in one two three; do
+  echo "$m" &gt; f.txt; git add f.txt
+  git commit -q -m "$m"
+done
+git reset -q --hard HEAD~2
+git log --oneline          # one だけが見える
+git reflog                 # three の位置が HEAD@{1} に残る
+tail -1 .git/logs/HEAD     # 生の記録（旧→新ハッシュ）
+git branch rescue HEAD@{1}
+git log --oneline rescue   # three two one が戻る</pre>
+        <p><code>git log</code> では <code>one</code> しか見えないのに、reflog の先頭に <code>reset: moving to HEAD~2</code> の行があり、その 1 つ下に <code>three</code> のコミットが残っているはずだ。<code>.git/logs/HEAD</code> の最終行には旧ハッシュと新ハッシュが並び、<code>rescue</code> ブランチからは 3 つのコミットがすべて辿れる。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong"><code>reset --hard</code> はコミットを削除するコマンドだ</span> — 動かすのはブランチの名札と作業ツリーで、コミット本体は gc に回収されるまでオブジェクトとして残っている。</li>
+          <li><span class="wrong">reflog があれば何でも元に戻せる</span> — reflog は名札の移動記録なので、一度もコミットしていない変更は対象外である。記録自体にも期限があり、到達できないコミットの行は既定で 30 日後に消える。</li>
+          <li><span class="wrong">push 済みなら GitHub 側の reflog からも戻せる</span> — reflog は各ローカルリポジトリの <code>.git/logs/</code> にあるファイルで、手元の reset の記録が push で送られるわけではない。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>オブジェクト</dt><dd>コミットやファイル内容を、中身のハッシュ値を名前にして <code>.git/objects</code> に保存したもの。</dd>
+          <dt>ブランチ</dt><dd>1 つのコミットのハッシュを指すだけの参照。reset や commit で指す先が変わる。</dd>
+          <dt>reflog</dt><dd>ブランチや HEAD の指す先が変わるたびに旧・新ハッシュと理由を追記するローカルの操作ログ。</dd>
+          <dt>ORIG_HEAD</dt><dd>reset や merge の実行前にブランチ先端を保存しておく参照。直前の操作の取り消しに使う。</dd>
+          <dt>git gc</dt><dd>どこからも参照されないオブジェクトを期限後に削除し、残りを圧縮する掃除コマンド。</dd>
+          <dt>dangling commit</dt><dd>ブランチにも reflog にも指されていないコミット。<code>git fsck</code> で見つけられる。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://git-scm.com/book/en/v2/Git-Internals-Maintenance-and-Data-Recovery">Pro Git: Git Internals - Maintenance and Data Recovery</a> — reflog と <code>git fsck</code> で消えたコミットを救出する手順を、実際の出力付きで追える。</li>
+          <li><a href="https://git-scm.com/docs/git-reflog">git-reflog ドキュメント</a> — <code>HEAD@{2}</code> の意味や reflog の期限切れ設定の一次資料。</li>
+          <li><a href="https://git-scm.com/docs/git-gc">git-gc ドキュメント</a> — gc が何を残し何を消すか、<code>gc.reflogExpireUnreachable</code> の既定が短い理由まで書かれている。</li>
+          <li><a href="https://git-scm.com/docs/git-reset">git-reset ドキュメント</a> — <code>--hard</code> が作業ツリーをどう上書きするかと、<code>ORIG_HEAD</code> を使った取り消し例。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>

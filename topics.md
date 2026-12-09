@@ -6,6 +6,7 @@
 
 ## 消化済み
 
+- 2026-12-09 reset --hard で消したコミットが reflog から戻せる理由（ブランチはコミットを指す名札で reset --hard は名札と作業ツリーを動かすだけ、.git/logs に追記される reflog と HEAD@{n}・ORIG_HEAD、git branch で名札を付け直す救出、gc.reflogExpire 90 日・gc.reflogExpireUnreachable 30 日・gc.pruneExpire 2 週間と gc の自動実行、git fsck の dangling commit / blob、未コミット変更は対象外・reflog はローカル専用・bare では core.logAllRefUpdates が既定無効、使い捨てリポジトリで救出する実験）（自動選定）
 - 2026-12-08 見た目は同じ文字なのに文字列比較が一致しない理由（合成済み U+304C と「か」＋結合用濁点 U+3099 の正準等価、=== やバイト比較・PostgreSQL の deterministic collation が区別すること、NFC / NFD と JS normalize()・Ruby unicode_normalize の既定 NFC・Python unicodedata・PostgreSQL normalize() と IS NFC NORMALIZED 制約、HFS+ 由来の NFD ファイル名と APFS の正規化を無視した照合で Mac では隠れ Linux で表面化すること、git core.precomposeUnicode、NFKC の互換等価と不可逆性・検索キー列での使い分け、NFD ファイル名と Node で確かめる実験）（自動選定）
 - 2026-12-07 gRPC が Kubernetes の Service で 1 Pod に偏る理由（kube-proxy の接続単位の振り分け、HTTP/2 多重化と長寿命接続、ヘッドレス Service + round_robin・pick_first 既定、MaxConnectionAge と GOAWAY、L7 プロキシ、kind と curl で接続単位の選択を確かめる実験）（自動選定）
 - 2026-12-06 シェルスクリプト内の cd / export が実行後の親シェルに残らない理由（子プロセスと環境のコピー、source との違い）（自動選定）
