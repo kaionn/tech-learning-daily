@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — CSP を 1 行足しただけなのに、なぜ自分で書いた script タグまで動かなくなるのか？</title>
+  <meta name="description" content="CSP の script-src は「誰が書いたインライン script か」を HTML から区別できないため全部止める。応答ごとの nonce で自分の script にだけ印を付けて通すのが筋である。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — CSP を 1 行足しただけなのに、なぜ自分で書いた script タグまで動かなくなるのか？">
+  <meta property="og:description" content="CSP の script-src は「誰が書いたインライン script か」を HTML から区別できないため全部止める。応答ごとの nonce で自分の script にだけ印を付けて通すのが筋である。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-10.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-10 (Thu) — 第 146 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-security">Security</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">CSP を 1 行足しただけなのに、なぜ自分で書いた script タグまで動かなくなるのか？</h2>
+      <p class="lead">セキュリティ診断で「CSP ヘッダーを設定してください」と指摘され、<code>Content-Security-Policy: script-src 'self'</code> を 1 行足した。デプロイすると、外部の攻撃スクリプトどころか、自分で layout に書いた <code>&lt;script&gt;</code> も、ボタンの <code>onclick</code> も一斉に動かなくなった。同じサーバーから届いた自分のコードなのに、ブラウザはなぜ止めるのだろうか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>CSP は「このページで実行してよいスクリプトの条件」をレスポンスヘッダーでブラウザに渡す仕組みで、XSS（他人のスクリプトを自分のページで動かされる攻撃）の被害を抑える<strong>第二の防壁</strong>である。</li>
+          <li>HTML に直接書かれたインライン script は、正規のものか攻撃者が注入したものかをブラウザが見分けられない。だから <code>script-src</code> を書いた時点で<strong>全部まとめて止める</strong>のが既定動作になっている。</li>
+          <li><code>'unsafe-inline'</code> で戻すと防壁の意味が消える。代わりに応答ごとに変わる <strong>nonce</strong> や中身の <strong>hash</strong> で「自分が書いた印」を付けた script だけを通すのが筋である。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>CSP は「実行してよい条件」をブラウザに渡す</h3>
+        <p><strong>CSP</strong>（Content Security Policy）は、サーバーがレスポンスヘッダー <code>Content-Security-Policy</code> で「このページが読み込み・実行してよいリソースの条件」を宣言し、ブラウザがそれを強制する仕組みである。条件は <strong>ディレクティブ</strong>（<code>script-src</code>、<code>img-src</code> のような「どの種類のリソースに対する規則か」を表す項目）ごとに書く。</p>
+        <p>狙いは <strong>XSS</strong>（クロスサイトスクリプティング。入力値などを経由して攻撃者のスクリプトをページに混ぜ込み、閲覧者のブラウザで実行させる攻撃）の被害を抑えることだ。本来の対策はテンプレートでのエスケープだが、エスケープ漏れが 1 箇所でもあれば突破される。CSP は「漏れて注入されても、ブラウザが実行を拒む」という二段目の網として働く。</p>
+        <p><code>script-src</code> が無い場合、ブラウザは <code>default-src</code> を代わりに参照する。<code>default-src 'self'</code> だけを書いた場合もスクリプトには同じ制限がかかるので、「script-src は書いていないのに止まった」という事故はこの代替規則（フォールバック）による。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>なぜ「自分の」インライン script まで止まるのか</h3>
+        <p>一見、<code>'self'</code>（このページと同じオリジン）を許可したのだから、同じサーバーが返した HTML の中の script は通りそうに思える。しかし実際は逆で、<code>'self'</code> が許すのは「同じオリジンの URL から <code>src</code> で読み込む外部ファイル」だけである。HTML 本文に直接書かれたインライン script には「どこから来たか」という URL が存在しない。</p>
+        <p>そして XSS で注入されるコードは、まさにこのインラインの形をとる。エスケープ漏れのある検索結果ページに <code>&lt;script&gt;...&lt;/script&gt;</code> が埋め込まれた場合、ブラウザが受け取るのは 1 枚の HTML であり、どの行をテンプレートが書き、どの行がユーザー入力由来なのかを示す情報は含まれていない。</p>
+        <pre class="diagram">ブラウザが受け取る HTML（区別できない）
+
+┌────────────────────────────────┐
+│ &lt;script&gt;init()&lt;/script&gt;        │◀ 開発者
+│ &lt;p&gt;q: &lt;script&gt;steal()&lt;/script&gt; │◀ 攻撃者
+│ &lt;button onclick="buy()"&gt;       │◀ 開発者
+└────────────────────────────────┘
+         │ script-src 'self'
+         ▼
+  3 つとも URL が無い → 全部ブロック</pre>
+        <p>区別できない以上、安全側に倒して全部止めるしかない。MDN も、<code>default-src</code> か <code>script-src</code> を含む CSP ではインライン JavaScript は追加の措置をしない限り実行されないと説明している。対象は <code>&lt;script&gt;</code> ブロックだけでなく、<code>onclick</code> などのインラインイベントハンドラ、<code>javascript:</code> URL も含む。さらに <code>eval()</code>、<code>new Function()</code>、文字列を渡す <code>setTimeout()</code> も、文字列をコードとして実行する経路なので同じく止まる。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>社員証のないオフィスで、受付が「社内の人が置いた書類だけ処理する」と言われた状況に近い。机に置かれた書類には差出人欄が無いので、外部の人が紛れ込ませた書類と区別できず、全部保留にするしかない。nonce は、その朝だけ有効な通し番号のスタンプを配り、スタンプ付きの書類だけ処理する運用にあたる。番号は毎朝変わるので、昨日のスタンプを真似ても通らない。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>nonce と hash：「自分が書いた印」を付ける</h3>
+        <p>手っ取り早い回避策は <code>script-src 'self' 'unsafe-inline'</code> だが、これはインラインを全面許可するので、注入された script も通る。XSS 対策としての CSP はほぼ無効になる。</p>
+        <p>正攻法の 1 つ目は <strong>nonce</strong>（一度だけ使う乱数）である。サーバーがレスポンスごとに推測できない乱数を作り、ヘッダーと正規の script タグの両方に同じ値を書く。</p>
+        <pre class="code">Content-Security-Policy: script-src 'nonce-4AEemGb0xJptoIGFP3Nd'
+
+&lt;script nonce="4AEemGb0xJptoIGFP3Nd"&gt;initMenu()&lt;/script&gt;</pre>
+        <p>ブラウザは両者が一致した script だけを実行する。攻撃者が注入する文字列は、そのレスポンスの nonce を知らない時点で書かれたものなので、印を持てない。ここから nonce を固定値にしてはいけない理由も分かる。値が毎回同じなら、攻撃者は一度ページを見て値を写し、注入する script に付けられてしまう。MDN も nonce は応答ごとに異なり、予測できない値でなければならないとしている。</p>
+        <p>2 つ目は <strong>hash</strong> である。インライン script の中身の SHA-256 / SHA-384 / SHA-512 ハッシュを <code>'sha256-...'</code> の形でヘッダーに書くと、中身が一致する script だけが実行される。値が毎回変わらないので、静的サイトのようにヘッダーと HTML を固定で配る場合に向く。ただし空白 1 つの違いでハッシュが変わるため、script を編集するたびに計算し直す必要がある。</p>
+        <p>なお、nonce や hash を書いたディレクティブでは <code>'unsafe-inline'</code> はブラウザに無視される。これは古いブラウザ向けの後方互換用で、新しいブラウザでは nonce が優先される。もう 1 つの落とし穴として、nonce も hash も <code>onclick</code> 属性は許可できない。インラインイベントハンドラは <code>addEventListener()</code> に書き換えるのが MDN の推奨である。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>ドメイン許可リストより「strict CSP」</h3>
+        <p>「信頼できる CDN のドメインを <code>script-src</code> に並べる」許可リスト型の CSP は直感的だが、web.dev は許可リスト型はカスタマイズが大変なうえ攻撃者に迂回されうるとしている。許可したドメインに攻撃者が悪用できるスクリプト（任意の関数を呼び出せるエンドポイントなど）が 1 つでもあれば、それを読み込ませるだけで通ってしまうからだ。</p>
+        <p>そこで推奨されているのが nonce を軸にした <strong>strict CSP</strong> である。</p>
+        <pre class="code">Content-Security-Policy:
+  script-src 'nonce-{RANDOM}' 'strict-dynamic';
+  object-src 'none';
+  base-uri 'none';</pre>
+        <p><code>'strict-dynamic'</code> を付けると、nonce 付きの script が動的に読み込んだ script にも信頼が引き継がれる。タグマネージャーのように実行時に別の script を差し込むライブラリが動くようになる代わりに、その script が XSS 由来の値から <code>&lt;script&gt;</code> を組み立てる場合は CSP では防げない、と MDN は注意している。<code>object-src 'none'</code> はプラグイン経由の実行を、<code>base-uri 'none'</code> は <code>&lt;base&gt;</code> タグの注入で相対パスの script の読み込み先をすり替えられることを防ぐ。</p>
+        <p>いきなり本番で強制すると冒頭のように画面が壊れるので、まず <code>Content-Security-Policy-Report-Only</code> ヘッダーで配るのが定石である。このヘッダーでは違反してもブロックされず、<code>report-to</code> で指定したエンドポイントに違反レポートが POST されるだけになる。レポートが静かになってから強制モードに切り替える。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>Rails では <code>config/initializers/content_security_policy.rb</code> で CSP を組み立てる。nonce を使うには、生成方法と対象ディレクティブを設定し、ビューのインライン script を <code>javascript_tag nonce: true</code> で書く。</p>
+        <pre class="code">Rails.application.config.content_security_policy do |policy|
+  policy.script_src :self, :https
+end
+Rails.application.config.content_security_policy_nonce_generator =
+  -&gt; request { SecureRandom.base64(16) }
+Rails.application.config.content_security_policy_nonce_directives = %w(script-src)
+# まず観測だけ（ブロックしない）
+Rails.application.config.content_security_policy_report_only = true</pre>
+        <p>nonce generator を設定しないと、<code>javascript_tag</code> で書いた script も印を持たないので止まる。JS から動的に script を足すコード向けには、レイアウトに <code>&lt;%= csp_meta_tag %&gt;</code> を置くと、その応答の nonce を meta タグ経由で参照できる。「CSP を入れたら Google Tag Manager や Stripe の埋め込みが動かない」という相談の多くは、このインライン script か動的読み込みのどちらかが原因である。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>nonce 無し・nonce 付き・<code>onclick</code> の 3 種類の script を CSP 付きで返す小さなサーバーを立て、どれが実行されるかをブラウザで確かめる。Mac 標準の <code>python3</code> だけで動く。</p>
+        <pre class="code">mkdir -p /tmp/csp &amp;&amp; cd /tmp/csp
+cat &gt; server.py &lt;&lt;'EOF'
+import http.server, secrets
+
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        n = secrets.token_urlsafe(16)
+        body = f'''&lt;!doctype html&gt;&lt;meta charset="utf-8"&gt;
+&lt;p id="a"&gt;A: nonce なし&lt;/p&gt;
+&lt;p id="b"&gt;B: nonce あり&lt;/p&gt;
+&lt;button onclick="alert('C')"&gt;C: onclick&lt;/button&gt;
+&lt;script&gt;document.getElementById("a").textContent += " → 実行された"&lt;/script&gt;
+&lt;script nonce="{n}"&gt;document.getElementById("b").textContent += " → 実行された"&lt;/script&gt;'''
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Security-Policy", f"script-src 'nonce-{n}'")
+        self.end_headers()
+        self.wfile.write(body.encode())
+
+http.server.HTTPServer(("127.0.0.1", 8000), H).serve_forever()
+EOF
+python3 server.py
+# 別ターミナルで: 毎回 nonce が変わることを確認
+curl -s -D - -o /dev/null http://127.0.0.1:8000/ | grep -i content-security</pre>
+        <p>ブラウザで <code>http://127.0.0.1:8000/</code> を開くと、B だけに「→ 実行された」が付き、A は変化せず、C のボタンを押しても alert は出ないはずだ。DevTools の Console には、CSP の <code>script-src</code> 違反でインライン script を拒否したというエラーが、ページ読み込み時に A の分、ボタンを押した時に C の分だけ出る。<code>curl</code> を何度か叩くと nonce が毎回違う値になっていることも見える。最後に <code>Content-Security-Policy</code> を <code>Content-Security-Policy-Report-Only</code> に書き換えて再起動すると、Console に違反は出るが A も C も実行されることが確かめられる。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">CSP を入れれば XSS 対策は済む</span> — CSP は注入されたコードの実行を防ぐ二段目の網で、注入そのものは防がない。エスケープ漏れは直す必要があり、<code>'unsafe-inline'</code> や広すぎる許可リストを入れた CSP では網の目がほぼ開いている。</li>
+          <li><span class="wrong"><code>'self'</code> を許可すれば自分の HTML 内の script は動く</span> — <code>'self'</code> は同一オリジンの URL から読み込む外部ファイルを許すだけで、URL を持たないインライン script や <code>onclick</code> 属性は対象外である。</li>
+          <li><span class="wrong">nonce は推測されにくい固定の文字列を 1 つ決めておけばよい</span> — 固定値は一度ページを見れば分かり、攻撃者が注入する script に同じ値を付けられる。応答ごとに作り直すから、注入時点で値を知り得ないことが効く。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>CSP</dt><dd>実行・読み込みしてよいリソースの条件をレスポンスヘッダーで宣言し、ブラウザに強制させる仕組み。</dd>
+          <dt>XSS</dt><dd>攻撃者のスクリプトをページに混ぜ込み、閲覧者のブラウザで実行させる攻撃。</dd>
+          <dt>インライン script</dt><dd>外部ファイルではなく HTML に直接書かれた script ブロックや onclick 属性など。URL を持たない。</dd>
+          <dt>nonce</dt><dd>応答ごとに作る使い捨ての乱数。ヘッダーと script タグの値が一致したものだけ実行される。</dd>
+          <dt>strict-dynamic</dt><dd>nonce / hash で許可された script が動的に読み込んだ script にも信頼を引き継ぐ指定。</dd>
+          <dt>Report-Only</dt><dd>違反をブロックせず報告だけ行う CSP の観測モード。段階導入に使う。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP">MDN: Content Security Policy (CSP)</a> — インラインが止まる理由、nonce / hash、Report-Only までを一通り確認できるガイド。</li>
+          <li><a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src">MDN: CSP: script-src</a> — <code>'unsafe-hashes'</code> や <code>'strict-dynamic'</code> の挙動と後方互換の書き方のリファレンス。</li>
+          <li><a href="https://web.dev/articles/strict-csp">web.dev: Mitigate cross-site scripting (XSS) with a strict Content Security Policy</a> — 許可リスト型をやめて nonce ベースにする理由と移行手順。</li>
+          <li><a href="https://guides.rubyonrails.org/security.html">Rails Guides: Securing Rails Applications</a> — Rails での CSP 設定・nonce 生成・Report-Only の具体的な書き方。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>

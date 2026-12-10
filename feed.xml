@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-09T14:59:45+09:00</updated>
+  <updated>2026-12-10T18:51:45+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>CSP を 1 行足しただけなのに、なぜ自分で書いた script タグまで動かなくなるのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-10.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-10.html</id>
+    <updated>2026-12-10T18:51:45+09:00</updated>
+    <summary>CSP の script-src は正規のインライン script と XSS で注入されたものを HTML から区別できないため全部止める。&apos;unsafe-inline&apos; ではなく応答ごとの nonce や hash で自分の script にだけ印を付けて通す。</summary>
+  </entry>
   <entry>
     <title>reset --hard で消したはずなのに、なぜ git のコミットは reflog から戻せるのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-09.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-11-27.html</id>
     <updated>2026-11-27T12:43:43+09:00</updated>
     <summary>.gitignore が効くのは index に載っていない未追跡ファイルだけで、一度 add したファイルは追跡され続ける。git rm --cached での外し方と、履歴に残る秘密は失効が先である理由を解説。</summary>
-  </entry>
-  <entry>
-    <title>初めての接続では「yes」で通すのに、なぜ SSH は鍵が変わった途端に接続を拒否するのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-11-26.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-11-26.html</id>
-    <updated>2026-11-26T12:42:14+09:00</updated>
-    <summary>SSH はホスト鍵の署名と known_hosts の記録を照合してサーバーの本人確認をする。初回の yes は信頼の登録で、鍵の不一致は中間者攻撃と区別できないため拒否される。</summary>
   </entry>
 </feed>
