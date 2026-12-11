@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-10T18:51:45+09:00</updated>
+  <updated>2026-12-11T20:00:26+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>docker run しただけなのに、なぜ手元に root 所有の消せないファイルが残るのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-11.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-11.html</id>
+    <updated>2026-12-11T20:00:26+09:00</updated>
+    <summary>カーネルはファイルの持ち主を数字の UID で記録し、既定の Docker はコンテナ内の UID 0 をホストの root のまま使うため、バインドマウントに書いた生成物は root 所有で残る。--user・名前付きボリューム・rootless で揃える。</summary>
+  </entry>
   <entry>
     <title>CSP を 1 行足しただけなのに、なぜ自分で書いた script タグまで動かなくなるのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-10.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-11-28.html</id>
     <updated>2026-11-28T12:26:44+09:00</updated>
     <summary>文字列の並び順は DB 作成時に固定される collation が決め、C はバイト順、en_US は OS のロケール規則に従うため、環境差や OS 更新で ORDER BY とインデックスの結果が変わる。</summary>
-  </entry>
-  <entry>
-    <title>.gitignore に書いたのに、なぜそのファイルは git status に出続けるのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-11-27.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-11-27.html</id>
-    <updated>2026-11-27T12:43:43+09:00</updated>
-    <summary>.gitignore が効くのは index に載っていない未追跡ファイルだけで、一度 add したファイルは追跡され続ける。git rm --cached での外し方と、履歴に残る秘密は失効が先である理由を解説。</summary>
   </entry>
 </feed>

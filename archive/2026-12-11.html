@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — docker run しただけなのに、なぜ手元に root 所有の消せないファイルが残るのか？</title>
+  <meta name="description" content="カーネルはファイルの持ち主を名前ではなく数字の UID で記録し、既定の Docker はコンテナ内の UID をそのままホストに使う。だからコンテナの root が書いたファイルはホストでも root のものになる。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — docker run しただけなのに、なぜ手元に root 所有の消せないファイルが残るのか？">
+  <meta property="og:description" content="カーネルはファイルの持ち主を名前ではなく数字の UID で記録し、既定の Docker はコンテナ内の UID をそのままホストに使う。だからコンテナの root が書いたファイルはホストでも root のものになる。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-11.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-11 (Fri) — 第 147 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-container">Container</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">docker run しただけなのに、なぜ手元に root 所有の消せないファイルが残るのか？</h2>
+      <p class="lead">Linux の開発機や CI で <code>docker run -v "$PWD":/app node npm install</code> を流した。終わってから <code>rm -rf node_modules</code> すると <code>Permission denied</code> で消せず、<code>ls -l</code> を見ると持ち主は <code>root</code> になっている。<code>sudo</code> した覚えはない。動かしたのはコンテナの中だけのはずなのに、なぜホストのファイルの持ち主まで root になるのだろうか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>Linux カーネルはファイルの持ち主を「ユーザー名」ではなく<strong>数字の UID</strong> で記録する。名前は <code>/etc/passwd</code> を引いて表示用に後から付けているだけである。</li>
+          <li>既定の Docker はユーザー名前空間を使わないので、コンテナ内の UID 0（root）は<strong>ホストの UID 0 そのもの</strong>として扱われ、バインドマウント先に書いたファイルは root 所有で残る。</li>
+          <li>対策は <code>--user "$(id -u):$(id -g)"</code> で書き手の UID を揃える、node_modules などを名前付きボリュームに逃がす、rootless モードで UID を対応付け直す、のいずれかになる。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>ファイルの持ち主は「名前」ではなく「数字」</h3>
+        <p><strong>UID</strong>（User ID）は、カーネルがユーザーを識別するために使う整数である。プロセスは自分の UID を持って動き、ファイルを作ればその inode（ファイルのメタデータを格納する構造）に作成者の UID と GID（グループ ID）が数字のまま書き込まれる。</p>
+        <p><code>ls -l</code> に出る <code>dev</code> や <code>root</code> という名前は、<code>ls</code> が表示の直前に <code>/etc/passwd</code> を引いて数字を名前に置き換えた結果にすぎない。<code>ls -ln</code> を使えば置き換え前の数字がそのまま見える。root は「UID が 0 のユーザー」の慣習的な名前であり、カーネルにとって特別なのは名前ではなく 0 という値である。</p>
+        <p>この「数字が本体、名前は表示」という構造が、コンテナとホストのあいだで所有者が食い違って見える原因になる。コンテナはイメージ由来の別の <code>/etc/passwd</code> を持つので、同じ数字に別の名前が付いたり、名前が付かなかったりする。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>コンテナの root はホストの root と同じ数字</h3>
+        <p>コンテナは別のマシンのように見えるので、中の root も「コンテナ内だけの偽の root」だと思いやすい。しかし実際は違う。Docker の公式ドキュメントは、コンテナ内の既定ユーザーを <code>root</code>（uid = 0）と明記している。そして既定の Docker Engine は <strong>ユーザー名前空間</strong>（コンテナ内外で UID の番号を付け替えるカーネル機能）を有効にしないため、この 0 はホストのカーネルから見ても 0 のままである。</p>
+        <p><strong>バインドマウント</strong>（<code>-v /ホストのパス:/コンテナのパス</code> で、ホストのディレクトリをそのままコンテナに見せる方式）は、コピーではなく同じディレクトリを共有する。コンテナ内の UID 0 のプロセスが <code>npm install</code> で書いたファイルは、ホストのディスク上でも UID 0 の所有として記録される。だから作業ユーザー（UID 1000 など）からは、他人のファイルとして削除や上書きを拒否される。</p>
+        <pre class="diagram">  コンテナ               ホスト
+┌──────────────┐  ┌──────────────┐
+│ /etc/passwd  │  │ /etc/passwd  │
+│ 0 = root     │  │ 0 = root     │
+│ 1000 = node  │  │ 1000 = dev   │
+└──────┬───────┘  └──────┬───────┘
+       │ 名前は表示用    │
+       ▼                 ▼
+┌────────────────────────────────┐
+│ カーネル / ディスク（共有）    │
+│ /app/node_modules  owner = 0   │
+│ /app/out.txt       owner = 1000│
+└────────────────────────────────┘
+ 同じ 1000 がコンテナでは node、
+ ホストでは dev と表示される</pre>
+        <p>逆向きの食い違いも同じ理屈で起きる。イメージの中で <code>node</code> という名前の UID と、ホストの作業ユーザーの UID が偶然同じ数字なら問題は出ないが、数字がずれていれば名前が一致していても別人として扱われる。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>共用ロッカーの持ち主欄に「社員番号」だけが書かれている状況に近い。本社の名簿では 0 番は社長、支社の名簿でも 0 番は社長である。支社（コンテナ）で 0 番の名札を付けた人が荷物を入れると、本社（ホスト）の名簿で引いても持ち主は社長になる。ロッカーに書かれているのは番号だけで、どちらの名簿で引くかによって表示される名前が変わるだけだ。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>書き手の UID を揃える 3 つの方法</h3>
+        <p>1 つ目は、実行時に UID を指定する方法である。<code>--user</code>（<code>-u</code>）は uid や uid:gid の数字を受け付け、ドキュメントによれば名前で指定する場合だけそのユーザーがコンテナ内に存在する必要がある。数字なら <code>/etc/passwd</code> に無くても動くので、ホストの自分の UID をそのまま渡せる。</p>
+        <pre class="code">docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  -e HOME=/tmp \
+  -v "$PWD":/app -w /app \
+  node npm install</pre>
+        <p>こうすると生成物は最初から自分の所有になる。代わりに、コンテナ内ではその UID に名前もホームディレクトリも無い状態になり、ホームにキャッシュを書くツールが失敗することがある。上の例で <code>HOME=/tmp</code> を渡しているのはその回避であり、指定しないとツールによってはキャッシュ先を作れずに落ちる。</p>
+        <p>2 つ目は、ホストと共有する必要のないディレクトリをバインドマウントから外す方法である。<code>node_modules</code> を名前付きボリューム（Docker が管理する領域に置かれるボリューム）にすれば、root が書いてもホストの作業ツリーには何も残らない。3 つ目は、Dockerfile の <code>USER</code> で非 root ユーザーを既定にし、その UID をビルド引数でホストに合わせる方法である。開発環境でも本番でも root で動かさない構成になるため、権限の面でも得をする。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>番号を付け替える: userns-remap と rootless</h3>
+        <p>ユーザー名前空間を有効にすると、カーネルはコンテナ内の UID を別の番号に付け替えて扱う。対応表は各プロセスの <code>/proc/&lt;pid&gt;/uid_map</code> に「内側の開始 ID・外側の開始 ID・範囲の長さ」の 3 つの数字で書かれ、ファイルを作るときの所有者もこの表で外側の番号に変換される。既定の Docker でこれを覗くと <code>0 0 4294967295</code> となっており、「0 から全範囲を同じ番号に写す」つまり付け替えていないことが読み取れる。</p>
+        <p>Docker デーモンの <code>userns-remap</code> 設定を使うと、<code>/etc/subuid</code> の範囲（公式ドキュメントの例では <code>231072:65536</code>）が使われ、コンテナの root はホストの 231072 という権限の無い番号になる。コンテナを抜け出されても被害が小さくなる一方で、バインドマウントしたファイルは今度は 231072 の所有になり、自分では消せない点は変わらない。公式ドキュメントも、ホストのボリュームを使う場合は所有権を事前に整えておく必要があると述べている。</p>
+        <p>一方 <strong>rootless モード</strong>（Docker デーモンもコンテナも一般ユーザーの権限で動かす構成）では、デーモン自体が起動ユーザーのユーザー名前空間の中で動き、コンテナの root は起動したユーザー自身の UID に対応付けられる。このため root で書いたファイルもホストでは自分の所有になる。開発機の Linux で所有者問題を根本から消したい場合の選択肢になる。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>Mac では起きないのに Linux で起きる理由</h3>
+        <p>この問題は Mac の Docker Desktop で開発している間は表に出にくい。Docker Desktop はコンテナを Mac の中の Linux VM で動かし、Mac のディレクトリはファイル共有の仕組みを介して VM に見せている。旧来のファイル共有実装 osxfs のドキュメントは、コンテナ内のプロセスは Docker を起動した Mac ユーザーと同じ権限でファイルにアクセスすると説明しており、ホスト側の実ファイルは自分の所有として扱われる。</p>
+        <p>CI の Linux ランナーや Linux の開発機では、この翻訳層が無い。カーネルを直接共有しているので、コンテナ内の 0 がそのまま 0 として書き込まれる。「手元では問題ないのに CI の後片付けで <code>Permission denied</code> になる」という報告の多くは、この環境差による。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>典型は CI である。GitHub Actions の Linux ランナーで <code>docker run -v ${{ github.workspace }}:/app ...</code> としてビルドやテストを回すと、生成物が root 所有でワークスペースに残る。同じジョブの後続ステップがファイルを書き換えられなかったり、セルフホストランナーでは次のジョブのチェックアウト時に古いファイルを消せず失敗したりする。<code>docker compose</code> で開発環境を組んでいる場合も、Linux のメンバーだけ <code>log/</code> や <code>tmp/</code> が消せないと言い出したら同じ原因を疑ってよい。compose なら <code>user: "1000:1000"</code> のようにサービスに UID:GID を書けば <code>--user</code> と同じ効果になる。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>コンテナ内で書き手の UID によってファイルの所有者番号が変わること、名前は表示用でしかないこと、既定では UID の付け替えが無いことを確かめる（Docker Desktop がインストール済みの Mac で動く）。</p>
+        <pre class="code">mkdir -p /tmp/uidtest &amp;&amp; cd /tmp/uidtest
+docker run --rm -v "$PWD":/work alpine \
+  sh -c 'touch /work/by-root; id'
+docker run --rm --user 4242:4242 \
+  -v "$PWD":/work alpine \
+  sh -c 'touch /work/by-4242; id; ls -ln /work'
+docker run --rm alpine cat /proc/self/uid_map
+ls -ln /tmp/uidtest</pre>
+        <p>1 回目の <code>id</code> は <code>uid=0(root)</code>、2 回目は <code>uid=4242</code> と名前の付かない数字だけが出るはずだ。alpine の <code>/etc/passwd</code> に 4242 が無いので名前が引けないだけで、ファイルは問題なく作れている。2 回目の <code>ls -ln</code> ではコンテナから見た所有者が <code>0</code> と <code>4242</code> に分かれる。<code>uid_map</code> は <code>0 0 4294967295</code> で、番号の付け替えが無いことを示す。最後の Mac 側の <code>ls -ln</code> では、ファイル共有層を通るため所有者の見え方がコンテナ内と一致しない場合がある。Linux 機で同じことをすると、コンテナ内の数字がそのままホストに出る。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">コンテナの root はコンテナの中だけの権限しか持たない</span> — 既定の Docker はユーザー名前空間を使わないので、カーネルにとってはホストと同じ UID 0 である。権限が絞られているのは capabilities などの別の仕組みによるもので、バインドマウント先のファイルには root として書き込む。</li>
+          <li><span class="wrong">コンテナとホストでユーザー名を揃えれば所有者も揃う</span> — カーネルが比べるのは数字だけである。コンテナの <code>app</code> が 1000、ホストの <code>app</code> が 1001 なら別人として扱われる。揃えるべきは名前ではなく UID / GID の値だ。</li>
+          <li><span class="wrong">userns-remap を有効にすれば消せないファイル問題も解決する</span> — userns-remap はコンテナの root をホストの権限の無い番号に写すもので、書いたファイルはその番号の所有になる。自分の UID で書きたいなら <code>--user</code> か rootless モードを使う。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>UID</dt><dd>カーネルがユーザーを識別する整数。ファイルの所有者もこの数字で記録される。</dd>
+          <dt>バインドマウント</dt><dd>ホストのディレクトリをコピーせずそのままコンテナ内に見せるマウント方式。</dd>
+          <dt>ユーザー名前空間</dt><dd>コンテナの内側と外側で UID / GID の番号を付け替えるカーネル機能。</dd>
+          <dt>uid_map</dt><dd>ユーザー名前空間の対応表。「内側の開始 ID・外側の開始 ID・長さ」で範囲を写す。</dd>
+          <dt>rootless モード</dt><dd>Docker デーモンとコンテナを一般ユーザーの権限とユーザー名前空間の中で動かす構成。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://docs.docker.com/engine/containers/run/">Docker Docs: Running containers</a> — 既定ユーザーが root（uid 0）であることと <code>--user</code> の受け付ける形式の一次情報。</li>
+          <li><a href="https://docs.docker.com/engine/security/userns-remap/">Docker Docs: Isolate containers with a user namespace</a> — userns-remap と <code>/etc/subuid</code> の対応付け、バインドマウントでの制約。</li>
+          <li><a href="https://docs.docker.com/engine/security/rootless/">Docker Docs: Rootless mode</a> — デーモンごと一般ユーザーで動かす構成の前提条件と導入手順。</li>
+          <li><a href="https://man7.org/linux/man-pages/man7/user_namespaces.7.html">user_namespaces(7) man page</a> — uid_map の書式と、ファイル作成時に ID が外側へ変換される規則。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <section class="section recent-articles">
+      <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-12-09.html">reset --hard で消したはずなのに、なぜ git のコミットは reflog から戻せるのか？</a></h3>
+        <div class="summary">reset --hard が動かすのはブランチの名札だけで、コミット本体は残る。名札の移動記録 reflog から旧位置を拾えば戻せるが、ローカル専用で期限があり、未コミットの変更は対象外。</div>
+        <div class="meta"><span class="tag tag-dev">Dev</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-09</span></div>
+      </div>
+      <div class="card">
+        <h3><a href="archive/2026-12-08.html">見た目は同じ「が」なのに、なぜ文字列比較は一致しないのか？</a></h3>
+        <div class="summary">「が」は 1 文字（U+304C）でも「か」＋結合用濁点（U+3099）でも書け、バイト比較は両者を別物と判定する。Mac の APFS は違いを隠すが Linux や DB で表面化するので、入力境界で NFC に揃え、全角・半角の吸収は NFKC の検索キーで行う。</div>
+        <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-08</span></div>
+      </div>
+      <div class="card">
+        <h3><a href="archive/2026-12-07.html">Pod を 3 台に増やしたのに、なぜ gRPC のリクエストは 1 台にしか届かないのか？</a></h3>
+        <div class="summary">Kubernetes の Service は接続単位で Pod を選び、gRPC は 1 本の HTTP/2 接続に全 RPC を多重化するため、Pod を増やしても負荷が 1 台に偏る。その仕組みと 3 系統の対策。</div>
+        <div class="meta"><span class="tag tag-container">Container</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-07</span></div>
+      </div>
+      <div class="card">
+        <h3><a href="archive/2026-12-06.html">スクリプトで cd も export もしたのに、なぜ実行後のターミナルには何も残らないのか？</a></h3>
+        <div class="summary">シェルはスクリプトを子プロセスで実行し、子は親の作業ディレクトリと環境変数のコピーを持つだけなので、cd や export は親に戻らない。source・シェル関数・eval での取り込みという 3 つの回避策まで。</div>
+        <div class="meta"><span class="tag tag-dev">Dev</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-06</span></div>
+      </div>
+      <div class="recent-more"><a href="./">アーカイブですべて見る →</a></div>
+    </section>
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>

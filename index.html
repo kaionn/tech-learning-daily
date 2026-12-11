@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tech Learning Daily — CSP を 1 行足しただけなのに、なぜ自分で書いた script タグまで動かなくなるのか？</title>
-  <meta name="description" content="CSP の script-src は「誰が書いたインライン script か」を HTML から区別できないため全部止める。応答ごとの nonce で自分の script にだけ印を付けて通すのが筋である。">
+  <title>Tech Learning Daily — docker run しただけなのに、なぜ手元に root 所有の消せないファイルが残るのか？</title>
+  <meta name="description" content="カーネルはファイルの持ち主を名前ではなく数字の UID で記録し、既定の Docker はコンテナ内の UID をそのままホストに使う。だからコンテナの root が書いたファイルはホストでも root のものになる。">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Tech Learning Daily">
-  <meta property="og:title" content="Tech Learning Daily — CSP を 1 行足しただけなのに、なぜ自分で書いた script タグまで動かなくなるのか？">
-  <meta property="og:description" content="CSP の script-src は「誰が書いたインライン script か」を HTML から区別できないため全部止める。応答ごとの nonce で自分の script にだけ印を付けて通すのが筋である。">
+  <meta property="og:title" content="Tech Learning Daily — docker run しただけなのに、なぜ手元に root 所有の消せないファイルが残るのか？">
+  <meta property="og:description" content="カーネルはファイルの持ち主を名前ではなく数字の UID で記録し、既定の Docker はコンテナ内の UID をそのままホストに使う。だからコンテナの root が書いたファイルはホストでも root のものになる。">
   <meta property="og:url" content="https://tech-learn.kaion-lab.com/">
   <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -22,153 +22,133 @@
   <div class="container">
     <header>
       <h1>Tech Learning Daily</h1>
-      <div class="date">2026-12-10 (Thu) — 第 146 号</div>
+      <div class="date">2026-12-11 (Fri) — 第 147 号</div>
       <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
     </header>
 
     <article class="article">
       <div class="meta-bar">
-        <span class="tag tag-security">Security</span>
+        <span class="tag tag-container">Container</span>
         <span class="difficulty">🌿 基礎</span>
         <span class="read-time">⏱ 約 7 分</span>
       </div>
-      <h2 class="article-title">CSP を 1 行足しただけなのに、なぜ自分で書いた script タグまで動かなくなるのか？</h2>
-      <p class="lead">セキュリティ診断で「CSP ヘッダーを設定してください」と指摘され、<code>Content-Security-Policy: script-src 'self'</code> を 1 行足した。デプロイすると、外部の攻撃スクリプトどころか、自分で layout に書いた <code>&lt;script&gt;</code> も、ボタンの <code>onclick</code> も一斉に動かなくなった。同じサーバーから届いた自分のコードなのに、ブラウザはなぜ止めるのだろうか。</p>
+      <h2 class="article-title">docker run しただけなのに、なぜ手元に root 所有の消せないファイルが残るのか？</h2>
+      <p class="lead">Linux の開発機や CI で <code>docker run -v "$PWD":/app node npm install</code> を流した。終わってから <code>rm -rf node_modules</code> すると <code>Permission denied</code> で消せず、<code>ls -l</code> を見ると持ち主は <code>root</code> になっている。<code>sudo</code> した覚えはない。動かしたのはコンテナの中だけのはずなのに、なぜホストのファイルの持ち主まで root になるのだろうか。</p>
 
       <div class="tldr">
         <div class="box-title">🎯 3 行まとめ</div>
         <ul>
-          <li>CSP は「このページで実行してよいスクリプトの条件」をレスポンスヘッダーでブラウザに渡す仕組みで、XSS（他人のスクリプトを自分のページで動かされる攻撃）の被害を抑える<strong>第二の防壁</strong>である。</li>
-          <li>HTML に直接書かれたインライン script は、正規のものか攻撃者が注入したものかをブラウザが見分けられない。だから <code>script-src</code> を書いた時点で<strong>全部まとめて止める</strong>のが既定動作になっている。</li>
-          <li><code>'unsafe-inline'</code> で戻すと防壁の意味が消える。代わりに応答ごとに変わる <strong>nonce</strong> や中身の <strong>hash</strong> で「自分が書いた印」を付けた script だけを通すのが筋である。</li>
+          <li>Linux カーネルはファイルの持ち主を「ユーザー名」ではなく<strong>数字の UID</strong> で記録する。名前は <code>/etc/passwd</code> を引いて表示用に後から付けているだけである。</li>
+          <li>既定の Docker はユーザー名前空間を使わないので、コンテナ内の UID 0（root）は<strong>ホストの UID 0 そのもの</strong>として扱われ、バインドマウント先に書いたファイルは root 所有で残る。</li>
+          <li>対策は <code>--user "$(id -u):$(id -g)"</code> で書き手の UID を揃える、node_modules などを名前付きボリュームに逃がす、rootless モードで UID を対応付け直す、のいずれかになる。</li>
         </ul>
       </div>
 
       <section class="body-section">
-        <h3>CSP は「実行してよい条件」をブラウザに渡す</h3>
-        <p><strong>CSP</strong>（Content Security Policy）は、サーバーがレスポンスヘッダー <code>Content-Security-Policy</code> で「このページが読み込み・実行してよいリソースの条件」を宣言し、ブラウザがそれを強制する仕組みである。条件は <strong>ディレクティブ</strong>（<code>script-src</code>、<code>img-src</code> のような「どの種類のリソースに対する規則か」を表す項目）ごとに書く。</p>
-        <p>狙いは <strong>XSS</strong>（クロスサイトスクリプティング。入力値などを経由して攻撃者のスクリプトをページに混ぜ込み、閲覧者のブラウザで実行させる攻撃）の被害を抑えることだ。本来の対策はテンプレートでのエスケープだが、エスケープ漏れが 1 箇所でもあれば突破される。CSP は「漏れて注入されても、ブラウザが実行を拒む」という二段目の網として働く。</p>
-        <p><code>script-src</code> が無い場合、ブラウザは <code>default-src</code> を代わりに参照する。<code>default-src 'self'</code> だけを書いた場合もスクリプトには同じ制限がかかるので、「script-src は書いていないのに止まった」という事故はこの代替規則（フォールバック）による。</p>
+        <h3>ファイルの持ち主は「名前」ではなく「数字」</h3>
+        <p><strong>UID</strong>（User ID）は、カーネルがユーザーを識別するために使う整数である。プロセスは自分の UID を持って動き、ファイルを作ればその inode（ファイルのメタデータを格納する構造）に作成者の UID と GID（グループ ID）が数字のまま書き込まれる。</p>
+        <p><code>ls -l</code> に出る <code>dev</code> や <code>root</code> という名前は、<code>ls</code> が表示の直前に <code>/etc/passwd</code> を引いて数字を名前に置き換えた結果にすぎない。<code>ls -ln</code> を使えば置き換え前の数字がそのまま見える。root は「UID が 0 のユーザー」の慣習的な名前であり、カーネルにとって特別なのは名前ではなく 0 という値である。</p>
+        <p>この「数字が本体、名前は表示」という構造が、コンテナとホストのあいだで所有者が食い違って見える原因になる。コンテナはイメージ由来の別の <code>/etc/passwd</code> を持つので、同じ数字に別の名前が付いたり、名前が付かなかったりする。</p>
       </section>
 
       <section class="body-section">
-        <h3>なぜ「自分の」インライン script まで止まるのか</h3>
-        <p>一見、<code>'self'</code>（このページと同じオリジン）を許可したのだから、同じサーバーが返した HTML の中の script は通りそうに思える。しかし実際は逆で、<code>'self'</code> が許すのは「同じオリジンの URL から <code>src</code> で読み込む外部ファイル」だけである。HTML 本文に直接書かれたインライン script には「どこから来たか」という URL が存在しない。</p>
-        <p>そして XSS で注入されるコードは、まさにこのインラインの形をとる。エスケープ漏れのある検索結果ページに <code>&lt;script&gt;...&lt;/script&gt;</code> が埋め込まれた場合、ブラウザが受け取るのは 1 枚の HTML であり、どの行をテンプレートが書き、どの行がユーザー入力由来なのかを示す情報は含まれていない。</p>
-        <pre class="diagram">ブラウザが受け取る HTML（区別できない）
-
+        <h3>コンテナの root はホストの root と同じ数字</h3>
+        <p>コンテナは別のマシンのように見えるので、中の root も「コンテナ内だけの偽の root」だと思いやすい。しかし実際は違う。Docker の公式ドキュメントは、コンテナ内の既定ユーザーを <code>root</code>（uid = 0）と明記している。そして既定の Docker Engine は <strong>ユーザー名前空間</strong>（コンテナ内外で UID の番号を付け替えるカーネル機能）を有効にしないため、この 0 はホストのカーネルから見ても 0 のままである。</p>
+        <p><strong>バインドマウント</strong>（<code>-v /ホストのパス:/コンテナのパス</code> で、ホストのディレクトリをそのままコンテナに見せる方式）は、コピーではなく同じディレクトリを共有する。コンテナ内の UID 0 のプロセスが <code>npm install</code> で書いたファイルは、ホストのディスク上でも UID 0 の所有として記録される。だから作業ユーザー（UID 1000 など）からは、他人のファイルとして削除や上書きを拒否される。</p>
+        <pre class="diagram">  コンテナ               ホスト
+┌──────────────┐  ┌──────────────┐
+│ /etc/passwd  │  │ /etc/passwd  │
+│ 0 = root     │  │ 0 = root     │
+│ 1000 = node  │  │ 1000 = dev   │
+└──────┬───────┘  └──────┬───────┘
+       │ 名前は表示用    │
+       ▼                 ▼
 ┌────────────────────────────────┐
-│ &lt;script&gt;init()&lt;/script&gt;        │◀ 開発者
-│ &lt;p&gt;q: &lt;script&gt;steal()&lt;/script&gt; │◀ 攻撃者
-│ &lt;button onclick="buy()"&gt;       │◀ 開発者
+│ カーネル / ディスク（共有）    │
+│ /app/node_modules  owner = 0   │
+│ /app/out.txt       owner = 1000│
 └────────────────────────────────┘
-         │ script-src 'self'
-         ▼
-  3 つとも URL が無い → 全部ブロック</pre>
-        <p>区別できない以上、安全側に倒して全部止めるしかない。MDN も、<code>default-src</code> か <code>script-src</code> を含む CSP ではインライン JavaScript は追加の措置をしない限り実行されないと説明している。対象は <code>&lt;script&gt;</code> ブロックだけでなく、<code>onclick</code> などのインラインイベントハンドラ、<code>javascript:</code> URL も含む。さらに <code>eval()</code>、<code>new Function()</code>、文字列を渡す <code>setTimeout()</code> も、文字列をコードとして実行する経路なので同じく止まる。</p>
+ 同じ 1000 がコンテナでは node、
+ ホストでは dev と表示される</pre>
+        <p>逆向きの食い違いも同じ理屈で起きる。イメージの中で <code>node</code> という名前の UID と、ホストの作業ユーザーの UID が偶然同じ数字なら問題は出ないが、数字がずれていれば名前が一致していても別人として扱われる。</p>
       </section>
 
       <div class="analogy">
         <div class="box-title">🍱 たとえるなら</div>
-        <p>社員証のないオフィスで、受付が「社内の人が置いた書類だけ処理する」と言われた状況に近い。机に置かれた書類には差出人欄が無いので、外部の人が紛れ込ませた書類と区別できず、全部保留にするしかない。nonce は、その朝だけ有効な通し番号のスタンプを配り、スタンプ付きの書類だけ処理する運用にあたる。番号は毎朝変わるので、昨日のスタンプを真似ても通らない。</p>
+        <p>共用ロッカーの持ち主欄に「社員番号」だけが書かれている状況に近い。本社の名簿では 0 番は社長、支社の名簿でも 0 番は社長である。支社（コンテナ）で 0 番の名札を付けた人が荷物を入れると、本社（ホスト）の名簿で引いても持ち主は社長になる。ロッカーに書かれているのは番号だけで、どちらの名簿で引くかによって表示される名前が変わるだけだ。</p>
       </div>
 
       <section class="body-section">
-        <h3>nonce と hash：「自分が書いた印」を付ける</h3>
-        <p>手っ取り早い回避策は <code>script-src 'self' 'unsafe-inline'</code> だが、これはインラインを全面許可するので、注入された script も通る。XSS 対策としての CSP はほぼ無効になる。</p>
-        <p>正攻法の 1 つ目は <strong>nonce</strong>（一度だけ使う乱数）である。サーバーがレスポンスごとに推測できない乱数を作り、ヘッダーと正規の script タグの両方に同じ値を書く。</p>
-        <pre class="code">Content-Security-Policy: script-src 'nonce-4AEemGb0xJptoIGFP3Nd'
-
-&lt;script nonce="4AEemGb0xJptoIGFP3Nd"&gt;initMenu()&lt;/script&gt;</pre>
-        <p>ブラウザは両者が一致した script だけを実行する。攻撃者が注入する文字列は、そのレスポンスの nonce を知らない時点で書かれたものなので、印を持てない。ここから nonce を固定値にしてはいけない理由も分かる。値が毎回同じなら、攻撃者は一度ページを見て値を写し、注入する script に付けられてしまう。MDN も nonce は応答ごとに異なり、予測できない値でなければならないとしている。</p>
-        <p>2 つ目は <strong>hash</strong> である。インライン script の中身の SHA-256 / SHA-384 / SHA-512 ハッシュを <code>'sha256-...'</code> の形でヘッダーに書くと、中身が一致する script だけが実行される。値が毎回変わらないので、静的サイトのようにヘッダーと HTML を固定で配る場合に向く。ただし空白 1 つの違いでハッシュが変わるため、script を編集するたびに計算し直す必要がある。</p>
-        <p>なお、nonce や hash を書いたディレクティブでは <code>'unsafe-inline'</code> はブラウザに無視される。これは古いブラウザ向けの後方互換用で、新しいブラウザでは nonce が優先される。もう 1 つの落とし穴として、nonce も hash も <code>onclick</code> 属性は許可できない。インラインイベントハンドラは <code>addEventListener()</code> に書き換えるのが MDN の推奨である。</p>
+        <h3>書き手の UID を揃える 3 つの方法</h3>
+        <p>1 つ目は、実行時に UID を指定する方法である。<code>--user</code>（<code>-u</code>）は uid や uid:gid の数字を受け付け、ドキュメントによれば名前で指定する場合だけそのユーザーがコンテナ内に存在する必要がある。数字なら <code>/etc/passwd</code> に無くても動くので、ホストの自分の UID をそのまま渡せる。</p>
+        <pre class="code">docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  -e HOME=/tmp \
+  -v "$PWD":/app -w /app \
+  node npm install</pre>
+        <p>こうすると生成物は最初から自分の所有になる。代わりに、コンテナ内ではその UID に名前もホームディレクトリも無い状態になり、ホームにキャッシュを書くツールが失敗することがある。上の例で <code>HOME=/tmp</code> を渡しているのはその回避であり、指定しないとツールによってはキャッシュ先を作れずに落ちる。</p>
+        <p>2 つ目は、ホストと共有する必要のないディレクトリをバインドマウントから外す方法である。<code>node_modules</code> を名前付きボリューム（Docker が管理する領域に置かれるボリューム）にすれば、root が書いてもホストの作業ツリーには何も残らない。3 つ目は、Dockerfile の <code>USER</code> で非 root ユーザーを既定にし、その UID をビルド引数でホストに合わせる方法である。開発環境でも本番でも root で動かさない構成になるため、権限の面でも得をする。</p>
       </section>
 
       <section class="body-section">
-        <h3>ドメイン許可リストより「strict CSP」</h3>
-        <p>「信頼できる CDN のドメインを <code>script-src</code> に並べる」許可リスト型の CSP は直感的だが、web.dev は許可リスト型はカスタマイズが大変なうえ攻撃者に迂回されうるとしている。許可したドメインに攻撃者が悪用できるスクリプト（任意の関数を呼び出せるエンドポイントなど）が 1 つでもあれば、それを読み込ませるだけで通ってしまうからだ。</p>
-        <p>そこで推奨されているのが nonce を軸にした <strong>strict CSP</strong> である。</p>
-        <pre class="code">Content-Security-Policy:
-  script-src 'nonce-{RANDOM}' 'strict-dynamic';
-  object-src 'none';
-  base-uri 'none';</pre>
-        <p><code>'strict-dynamic'</code> を付けると、nonce 付きの script が動的に読み込んだ script にも信頼が引き継がれる。タグマネージャーのように実行時に別の script を差し込むライブラリが動くようになる代わりに、その script が XSS 由来の値から <code>&lt;script&gt;</code> を組み立てる場合は CSP では防げない、と MDN は注意している。<code>object-src 'none'</code> はプラグイン経由の実行を、<code>base-uri 'none'</code> は <code>&lt;base&gt;</code> タグの注入で相対パスの script の読み込み先をすり替えられることを防ぐ。</p>
-        <p>いきなり本番で強制すると冒頭のように画面が壊れるので、まず <code>Content-Security-Policy-Report-Only</code> ヘッダーで配るのが定石である。このヘッダーでは違反してもブロックされず、<code>report-to</code> で指定したエンドポイントに違反レポートが POST されるだけになる。レポートが静かになってから強制モードに切り替える。</p>
+        <h3>番号を付け替える: userns-remap と rootless</h3>
+        <p>ユーザー名前空間を有効にすると、カーネルはコンテナ内の UID を別の番号に付け替えて扱う。対応表は各プロセスの <code>/proc/&lt;pid&gt;/uid_map</code> に「内側の開始 ID・外側の開始 ID・範囲の長さ」の 3 つの数字で書かれ、ファイルを作るときの所有者もこの表で外側の番号に変換される。既定の Docker でこれを覗くと <code>0 0 4294967295</code> となっており、「0 から全範囲を同じ番号に写す」つまり付け替えていないことが読み取れる。</p>
+        <p>Docker デーモンの <code>userns-remap</code> 設定を使うと、<code>/etc/subuid</code> の範囲（公式ドキュメントの例では <code>231072:65536</code>）が使われ、コンテナの root はホストの 231072 という権限の無い番号になる。コンテナを抜け出されても被害が小さくなる一方で、バインドマウントしたファイルは今度は 231072 の所有になり、自分では消せない点は変わらない。公式ドキュメントも、ホストのボリュームを使う場合は所有権を事前に整えておく必要があると述べている。</p>
+        <p>一方 <strong>rootless モード</strong>（Docker デーモンもコンテナも一般ユーザーの権限で動かす構成）では、デーモン自体が起動ユーザーのユーザー名前空間の中で動き、コンテナの root は起動したユーザー自身の UID に対応付けられる。このため root で書いたファイルもホストでは自分の所有になる。開発機の Linux で所有者問題を根本から消したい場合の選択肢になる。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>Mac では起きないのに Linux で起きる理由</h3>
+        <p>この問題は Mac の Docker Desktop で開発している間は表に出にくい。Docker Desktop はコンテナを Mac の中の Linux VM で動かし、Mac のディレクトリはファイル共有の仕組みを介して VM に見せている。旧来のファイル共有実装 osxfs のドキュメントは、コンテナ内のプロセスは Docker を起動した Mac ユーザーと同じ権限でファイルにアクセスすると説明しており、ホスト側の実ファイルは自分の所有として扱われる。</p>
+        <p>CI の Linux ランナーや Linux の開発機では、この翻訳層が無い。カーネルを直接共有しているので、コンテナ内の 0 がそのまま 0 として書き込まれる。「手元では問題ないのに CI の後片付けで <code>Permission denied</code> になる」という報告の多くは、この環境差による。</p>
       </section>
 
       <div class="practical">
         <div class="box-title">💼 実務でどう出会うか</div>
-        <p>Rails では <code>config/initializers/content_security_policy.rb</code> で CSP を組み立てる。nonce を使うには、生成方法と対象ディレクティブを設定し、ビューのインライン script を <code>javascript_tag nonce: true</code> で書く。</p>
-        <pre class="code">Rails.application.config.content_security_policy do |policy|
-  policy.script_src :self, :https
-end
-Rails.application.config.content_security_policy_nonce_generator =
-  -&gt; request { SecureRandom.base64(16) }
-Rails.application.config.content_security_policy_nonce_directives = %w(script-src)
-# まず観測だけ（ブロックしない）
-Rails.application.config.content_security_policy_report_only = true</pre>
-        <p>nonce generator を設定しないと、<code>javascript_tag</code> で書いた script も印を持たないので止まる。JS から動的に script を足すコード向けには、レイアウトに <code>&lt;%= csp_meta_tag %&gt;</code> を置くと、その応答の nonce を meta タグ経由で参照できる。「CSP を入れたら Google Tag Manager や Stripe の埋め込みが動かない」という相談の多くは、このインライン script か動的読み込みのどちらかが原因である。</p>
+        <p>典型は CI である。GitHub Actions の Linux ランナーで <code>docker run -v ${{ github.workspace }}:/app ...</code> としてビルドやテストを回すと、生成物が root 所有でワークスペースに残る。同じジョブの後続ステップがファイルを書き換えられなかったり、セルフホストランナーでは次のジョブのチェックアウト時に古いファイルを消せず失敗したりする。<code>docker compose</code> で開発環境を組んでいる場合も、Linux のメンバーだけ <code>log/</code> や <code>tmp/</code> が消せないと言い出したら同じ原因を疑ってよい。compose なら <code>user: "1000:1000"</code> のようにサービスに UID:GID を書けば <code>--user</code> と同じ効果になる。</p>
       </div>
 
       <div class="hands-on">
         <div class="box-title">⌨️ 手を動かす（5 分）</div>
-        <p>nonce 無し・nonce 付き・<code>onclick</code> の 3 種類の script を CSP 付きで返す小さなサーバーを立て、どれが実行されるかをブラウザで確かめる。Mac 標準の <code>python3</code> だけで動く。</p>
-        <pre class="code">mkdir -p /tmp/csp &amp;&amp; cd /tmp/csp
-cat &gt; server.py &lt;&lt;'EOF'
-import http.server, secrets
-
-class H(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
-        n = secrets.token_urlsafe(16)
-        body = f'''&lt;!doctype html&gt;&lt;meta charset="utf-8"&gt;
-&lt;p id="a"&gt;A: nonce なし&lt;/p&gt;
-&lt;p id="b"&gt;B: nonce あり&lt;/p&gt;
-&lt;button onclick="alert('C')"&gt;C: onclick&lt;/button&gt;
-&lt;script&gt;document.getElementById("a").textContent += " → 実行された"&lt;/script&gt;
-&lt;script nonce="{n}"&gt;document.getElementById("b").textContent += " → 実行された"&lt;/script&gt;'''
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Security-Policy", f"script-src 'nonce-{n}'")
-        self.end_headers()
-        self.wfile.write(body.encode())
-
-http.server.HTTPServer(("127.0.0.1", 8000), H).serve_forever()
-EOF
-python3 server.py
-# 別ターミナルで: 毎回 nonce が変わることを確認
-curl -s -D - -o /dev/null http://127.0.0.1:8000/ | grep -i content-security</pre>
-        <p>ブラウザで <code>http://127.0.0.1:8000/</code> を開くと、B だけに「→ 実行された」が付き、A は変化せず、C のボタンを押しても alert は出ないはずだ。DevTools の Console には、CSP の <code>script-src</code> 違反でインライン script を拒否したというエラーが、ページ読み込み時に A の分、ボタンを押した時に C の分だけ出る。<code>curl</code> を何度か叩くと nonce が毎回違う値になっていることも見える。最後に <code>Content-Security-Policy</code> を <code>Content-Security-Policy-Report-Only</code> に書き換えて再起動すると、Console に違反は出るが A も C も実行されることが確かめられる。</p>
+        <p>コンテナ内で書き手の UID によってファイルの所有者番号が変わること、名前は表示用でしかないこと、既定では UID の付け替えが無いことを確かめる（Docker Desktop がインストール済みの Mac で動く）。</p>
+        <pre class="code">mkdir -p /tmp/uidtest &amp;&amp; cd /tmp/uidtest
+docker run --rm -v "$PWD":/work alpine \
+  sh -c 'touch /work/by-root; id'
+docker run --rm --user 4242:4242 \
+  -v "$PWD":/work alpine \
+  sh -c 'touch /work/by-4242; id; ls -ln /work'
+docker run --rm alpine cat /proc/self/uid_map
+ls -ln /tmp/uidtest</pre>
+        <p>1 回目の <code>id</code> は <code>uid=0(root)</code>、2 回目は <code>uid=4242</code> と名前の付かない数字だけが出るはずだ。alpine の <code>/etc/passwd</code> に 4242 が無いので名前が引けないだけで、ファイルは問題なく作れている。2 回目の <code>ls -ln</code> ではコンテナから見た所有者が <code>0</code> と <code>4242</code> に分かれる。<code>uid_map</code> は <code>0 0 4294967295</code> で、番号の付け替えが無いことを示す。最後の Mac 側の <code>ls -ln</code> では、ファイル共有層を通るため所有者の見え方がコンテナ内と一致しない場合がある。Linux 機で同じことをすると、コンテナ内の数字がそのままホストに出る。</p>
       </div>
 
       <div class="misconceptions">
         <div class="box-title">🙅 よくある誤解</div>
         <ul>
-          <li><span class="wrong">CSP を入れれば XSS 対策は済む</span> — CSP は注入されたコードの実行を防ぐ二段目の網で、注入そのものは防がない。エスケープ漏れは直す必要があり、<code>'unsafe-inline'</code> や広すぎる許可リストを入れた CSP では網の目がほぼ開いている。</li>
-          <li><span class="wrong"><code>'self'</code> を許可すれば自分の HTML 内の script は動く</span> — <code>'self'</code> は同一オリジンの URL から読み込む外部ファイルを許すだけで、URL を持たないインライン script や <code>onclick</code> 属性は対象外である。</li>
-          <li><span class="wrong">nonce は推測されにくい固定の文字列を 1 つ決めておけばよい</span> — 固定値は一度ページを見れば分かり、攻撃者が注入する script に同じ値を付けられる。応答ごとに作り直すから、注入時点で値を知り得ないことが効く。</li>
+          <li><span class="wrong">コンテナの root はコンテナの中だけの権限しか持たない</span> — 既定の Docker はユーザー名前空間を使わないので、カーネルにとってはホストと同じ UID 0 である。権限が絞られているのは capabilities などの別の仕組みによるもので、バインドマウント先のファイルには root として書き込む。</li>
+          <li><span class="wrong">コンテナとホストでユーザー名を揃えれば所有者も揃う</span> — カーネルが比べるのは数字だけである。コンテナの <code>app</code> が 1000、ホストの <code>app</code> が 1001 なら別人として扱われる。揃えるべきは名前ではなく UID / GID の値だ。</li>
+          <li><span class="wrong">userns-remap を有効にすれば消せないファイル問題も解決する</span> — userns-remap はコンテナの root をホストの権限の無い番号に写すもので、書いたファイルはその番号の所有になる。自分の UID で書きたいなら <code>--user</code> か rootless モードを使う。</li>
         </ul>
       </div>
 
       <div class="glossary">
         <div class="box-title">📖 用語ミニ辞典</div>
         <dl>
-          <dt>CSP</dt><dd>実行・読み込みしてよいリソースの条件をレスポンスヘッダーで宣言し、ブラウザに強制させる仕組み。</dd>
-          <dt>XSS</dt><dd>攻撃者のスクリプトをページに混ぜ込み、閲覧者のブラウザで実行させる攻撃。</dd>
-          <dt>インライン script</dt><dd>外部ファイルではなく HTML に直接書かれた script ブロックや onclick 属性など。URL を持たない。</dd>
-          <dt>nonce</dt><dd>応答ごとに作る使い捨ての乱数。ヘッダーと script タグの値が一致したものだけ実行される。</dd>
-          <dt>strict-dynamic</dt><dd>nonce / hash で許可された script が動的に読み込んだ script にも信頼を引き継ぐ指定。</dd>
-          <dt>Report-Only</dt><dd>違反をブロックせず報告だけ行う CSP の観測モード。段階導入に使う。</dd>
+          <dt>UID</dt><dd>カーネルがユーザーを識別する整数。ファイルの所有者もこの数字で記録される。</dd>
+          <dt>バインドマウント</dt><dd>ホストのディレクトリをコピーせずそのままコンテナ内に見せるマウント方式。</dd>
+          <dt>ユーザー名前空間</dt><dd>コンテナの内側と外側で UID / GID の番号を付け替えるカーネル機能。</dd>
+          <dt>uid_map</dt><dd>ユーザー名前空間の対応表。「内側の開始 ID・外側の開始 ID・長さ」で範囲を写す。</dd>
+          <dt>rootless モード</dt><dd>Docker デーモンとコンテナを一般ユーザーの権限とユーザー名前空間の中で動かす構成。</dd>
         </dl>
       </div>
 
       <div class="further-reading">
         <div class="box-title">🔗 もっと深く</div>
         <ul>
-          <li><a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP">MDN: Content Security Policy (CSP)</a> — インラインが止まる理由、nonce / hash、Report-Only までを一通り確認できるガイド。</li>
-          <li><a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src">MDN: CSP: script-src</a> — <code>'unsafe-hashes'</code> や <code>'strict-dynamic'</code> の挙動と後方互換の書き方のリファレンス。</li>
-          <li><a href="https://web.dev/articles/strict-csp">web.dev: Mitigate cross-site scripting (XSS) with a strict Content Security Policy</a> — 許可リスト型をやめて nonce ベースにする理由と移行手順。</li>
-          <li><a href="https://guides.rubyonrails.org/security.html">Rails Guides: Securing Rails Applications</a> — Rails での CSP 設定・nonce 生成・Report-Only の具体的な書き方。</li>
+          <li><a href="https://docs.docker.com/engine/containers/run/">Docker Docs: Running containers</a> — 既定ユーザーが root（uid 0）であることと <code>--user</code> の受け付ける形式の一次情報。</li>
+          <li><a href="https://docs.docker.com/engine/security/userns-remap/">Docker Docs: Isolate containers with a user namespace</a> — userns-remap と <code>/etc/subuid</code> の対応付け、バインドマウントでの制約。</li>
+          <li><a href="https://docs.docker.com/engine/security/rootless/">Docker Docs: Rootless mode</a> — デーモンごと一般ユーザーで動かす構成の前提条件と導入手順。</li>
+          <li><a href="https://man7.org/linux/man-pages/man7/user_namespaces.7.html">user_namespaces(7) man page</a> — uid_map の書式と、ファイル作成時に ID が外側へ変換される規則。</li>
         </ul>
       </div>
     </article>
@@ -176,6 +156,11 @@ curl -s -D - -o /dev/null http://127.0.0.1:8000/ | grep -i content-security</pre
     <!-- recent:start -->
     <section class="section recent-articles">
       <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-12-10.html">CSP を 1 行足しただけなのに、なぜ自分で書いた script タグまで動かなくなるのか？</a></h3>
+        <div class="summary">CSP の script-src は正規のインライン script と注入された script を区別できないため全部止める。応答ごとの nonce や hash で自分の script にだけ印を付けて通す仕組みと、strict CSP・Report-Only での段階導入を解説する。</div>
+        <div class="meta"><span class="tag tag-security">Security</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-10</span></div>
+      </div>
       <div class="card">
         <h3><a href="archive/2026-12-09.html">reset --hard で消したはずなのに、なぜ git のコミットは reflog から戻せるのか？</a></h3>
         <div class="summary">reset --hard が動かすのはブランチの名札だけで、コミット本体は残る。名札の移動記録 reflog から旧位置を拾えば戻せるが、ローカル専用で期限があり、未コミットの変更は対象外。</div>
@@ -190,11 +175,6 @@ curl -s -D - -o /dev/null http://127.0.0.1:8000/ | grep -i content-security</pre
         <h3><a href="archive/2026-12-07.html">Pod を 3 台に増やしたのに、なぜ gRPC のリクエストは 1 台にしか届かないのか？</a></h3>
         <div class="summary">Kubernetes の Service は接続単位で Pod を選び、gRPC は 1 本の HTTP/2 接続に全 RPC を多重化するため、Pod を増やしても負荷が 1 台に偏る。その仕組みと 3 系統の対策。</div>
         <div class="meta"><span class="tag tag-container">Container</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-07</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-12-06.html">スクリプトで cd も export もしたのに、なぜ実行後のターミナルには何も残らないのか？</a></h3>
-        <div class="summary">シェルはスクリプトを子プロセスで実行し、子は親の作業ディレクトリと環境変数のコピーを持つだけなので、cd や export は親に戻らない。source・シェル関数・eval での取り込みという 3 つの回避策まで。</div>
-        <div class="meta"><span class="tag tag-dev">Dev</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-06</span></div>
       </div>
       <div class="recent-more"><a href="archive/">アーカイブですべて見る →</a></div>
     </section>

@@ -37,7 +37,7 @@
       <div class="chip-row" id="cat-chips">
         <span class="row-label">カテゴリ</span>
         <button class="chip on" data-cat="">すべて</button>
-        <button class="chip" data-cat="container">Container <span class="chip-count">21</span></button>
+        <button class="chip" data-cat="container">Container <span class="chip-count">22</span></button>
         <button class="chip" data-cat="db">DB <span class="chip-count">19</span></button>
         <button class="chip" data-cat="lang">Lang <span class="chip-count">19</span></button>
         <button class="chip" data-cat="network">Network <span class="chip-count">19</span></button>
@@ -63,6 +63,13 @@
 
     <section class="section month" data-month="2026-12">
       <div class="section-title">2026 年 12 月 <span class="count"></span></div>
+      <div class="card" data-cat="container" data-diff="基礎"
+           data-search="docker run しただけなのに、なぜ手元に root 所有の消せないファイルが残るのか？ カーネルはファイルの持ち主を名前ではなく数字の uid で記録し、既定の docker はコンテナ内の root（uid 0）をホストの root のまま扱うため、バインドマウントに書いた生成物は root 所有で残る。--user で uid を揃える・名前付きボリュームに逃がす・rootless で付け替える、の 3 つの対処まで。" data-terms="UID / バインドマウント / ユーザー名前空間 / uid_map / rootless モード">
+        <h3><a href="2026-12-11.html">docker run しただけなのに、なぜ手元に root 所有の消せないファイルが残るのか？</a></h3>
+        <div class="summary">カーネルはファイルの持ち主を名前ではなく数字の UID で記録し、既定の Docker はコンテナ内の root（UID 0）をホストの root のまま扱うため、バインドマウントに書いた生成物は root 所有で残る。--user で UID を揃える・名前付きボリュームに逃がす・rootless で付け替える、の 3 つの対処まで。</div>
+        <div class="term-hit"></div>
+        <div class="meta"><span class="tag tag-container">Container</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-11</span></div>
+      </div>
       <div class="card" data-cat="security" data-diff="基礎"
            data-search="csp を 1 行足しただけなのに、なぜ自分で書いた script タグまで動かなくなるのか？ csp の script-src は正規のインライン script と注入された script を区別できないため全部止める。応答ごとの nonce や hash で自分の script にだけ印を付けて通す仕組みと、strict csp・report-only での段階導入を解説する。" data-terms="CSP / XSS / インライン script / nonce / strict-dynamic / Report-Only">
         <h3><a href="2026-12-10.html">CSP を 1 行足しただけなのに、なぜ自分で書いた script タグまで動かなくなるのか？</a></h3>
