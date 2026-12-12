@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — ノードを 1 台メンテに出しただけなのに、なぜ Pod が 2 つとも同時に消えるのか？</title>
+  <meta name="description" content="kubectl drain はノードの Pod をまとめて追い出すため、同じノードに偏ったレプリカは同時に消える。PDB を置けば追い出しを断らせ、代わりの Pod が Ready になるまで待たせられる。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — ノードを 1 台メンテに出しただけなのに、なぜ Pod が 2 つとも同時に消えるのか？">
+  <meta property="og:description" content="kubectl drain はノードの Pod をまとめて追い出すため、同じノードに偏ったレプリカは同時に消える。PDB を置けば追い出しを断らせ、代わりの Pod が Ready になるまで待たせられる。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-12.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-12 (Sat) — 第 148 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-container">Container</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">ノードを 1 台メンテに出しただけなのに、なぜ Pod が 2 つとも同時に消えるのか？</h2>
+      <p class="lead">レプリカ 2 の Deployment なら、1 台が落ちてももう 1 台が受けるはずだ。そう考えて、ノードのバージョンアップ前に <code>kubectl drain</code> を叩いた。ところがその数十秒、サービスは 503 を返し続けた。後で調べると、2 つの Pod はどちらも drain したノードに載っていた。冗長化したつもりの 2 台が、なぜ一度に消えたのだろうか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li><code>kubectl drain</code> はノードを新規配置の対象から外し、そのノードの Pod を<strong>まとめて追い出す</strong>。スケジューラの分散は「なるべく」なので、レプリカが同じノードに偏ることは普通に起きる。</li>
+          <li><strong>PodDisruptionBudget（PDB）</strong>を置くと、追い出し要求（Eviction API）が「健全な Pod 数が下限を割る」場合に 429 で断られる。drain は 5 秒ごとに再試行しながら、代わりの Pod が Ready になるのを待つ。</li>
+          <li>PDB が止められるのは Eviction API 経由の自発的な中断だけである。<code>kubectl delete pod</code>、ノード障害、Deployment のローリング更新は止まらない。逆に下限を厳しくしすぎると drain は永久に終わらない。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>drain は「ノードを空にする」コマンド</h3>
+        <p><code>kubectl drain</code> は 2 つのことを順に行う。まず <strong>cordon</strong>（ノードをスケジュール不可にして、新しい Pod が載らないようにする操作）をかける。次に、そのノードで動いている Pod を順番待ちさせずに<strong>全部まとめて</strong>追い出しにかかる。追い出された Pod は Deployment が別ノードに作り直すが、新しい Pod がイメージを取得して Ready になるまでには時間がかかる。</p>
+        <p>では、なぜ 2 つのレプリカが同じノードに載っていたのか。kube-scheduler は設定がなければ、ノード単位で <code>maxSkew: 3</code>、<code>whenUnsatisfiable: ScheduleAnyway</code> という既定の分散ルールで動く。これは「ノード間の Pod 数の差を 3 以内に収めるよう努めるが、守れなくても配置はする」という意味であり、2 つが同じノードに並ぶことを禁止しない。片方のノードが混んでいた、後からノードを追加した、といった事情で偏りは簡単に生まれる。</p>
+        <p>偏った状態で drain すると、2 つの Pod が同時に終了処理に入り、Service の転送先（EndpointSlice）から両方とも外れる。代わりの Pod が Ready になるまでの間、転送先はゼロになる。これが冒頭の 503 の正体である。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>「削除」と「追い出し」は別の API</h3>
+        <p>Pod を消す道は 2 本ある。<code>kubectl delete pod</code> が使う DELETE は無条件に消す。もう一方の <strong>Eviction API</strong> は「この Pod を退かせてよいか」をまず API サーバーに判定させる API で、<code>kubectl drain</code> はこちらを使う。</p>
+        <p>判定材料が <strong>PodDisruptionBudget（PDB）</strong>である。PDB は「このラベルの Pod は、自発的な中断で同時に何個まで落としてよいか」を宣言するリソースだ。API サーバーは Eviction を受け取ると対象 Pod を覆う PDB を照合し、許可できれば <code>200 OK</code> を返して通常の削除と同じ終了処理に進める。許可できなければ <code>429 Too Many Requests</code> を返して何もしない。PDB が 1 つも掛かっていない Pod には常に <code>200 OK</code> が返る。</p>
+        <pre class="diagram">kubectl drain worker-1
+  │ ① cordon: 新しい Pod を載せない
+  ▼
+② Pod ごとに Eviction を送る
+  │
+  ▼
+API サーバーが PDB を照合
+「健全な Pod − 1 が下限以上か？」
+  │                  │
+  │ はい             │ いいえ
+  ▼                  ▼
+200 OK             429 Too Many Requests
+終了処理に入る     drain は 5 秒後に再送
+  │                  ▲
+  ▼                  │
+別ノードの新 Pod ────┘
+が Ready になると次の Eviction が通る</pre>
+        <p>レプリカ 2・<code>minAvailable: 1</code> の PDB があれば、drain の 1 つ目の Eviction は通り、2 つ目は 429 で断られる。kubectl は <code>Cannot evict pod as it would violate the pod's disruption budget</code> を表示して 5 秒おきに再送し、別ノードで新しい Pod が Ready になって健全数が 2 に戻った時点で 2 つ目が通る。「健全」の判定には Pod の <code>Ready</code> 状態が使われるので、readinessProbe が実態を正しく反映しているほど PDB の守りも正確になる。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>店のフロアに「常に 1 人は立たせる」というシフト表（PDB）が貼ってある。本部から「研修に出してほしい」と依頼（Eviction）が来たら、店長はシフト表を見て、1 人残るなら送り出し、残らないなら「代わりが来るまで待って」と断る。ただし店長を通さずに本人を直接帰らせた場合（delete）や、急病で倒れた場合（ノード障害）は、シフト表には止める力がない。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>PDB は Pod を「守る」ものではない</h3>
+        <p>名前から、PDB を置けば Pod が勝手に消えなくなると思いやすい。しかし実際は、PDB は Eviction API の判定に使われる数字でしかない。公式ドキュメントも、Deployment や Pod の削除は PDB を素通りすると明記している。ハードウェア故障やカーネルパニックといった非自発的な中断も防げない。ただし、そうして落ちた Pod も予算を消費した扱いになるので、その間の drain はより慎重になる。</p>
+        <p>Deployment のローリング更新も PDB では止まらない。更新中に入れ替わる Pod は予算の計算には入るが、更新の速さを決めるのは Deployment 側の <code>maxUnavailable</code> / <code>maxSurge</code> である。同じ名前のフィールドが PDB と Deployment の両方にあるので混同しやすいが、効く場面が別である。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>下限の書き方次第で drain が永久に止まる</h3>
+        <p>PDB には <code>minAvailable</code>（最低何個を健全に保つか）か <code>maxUnavailable</code>（何個まで落としてよいか）のどちらか一方を書く。整数でも <code>"50%"</code> のような割合でもよく、割合は切り上げで計算される。たとえば 7 個に対して <code>minAvailable: "50%"</code> なら 4 個を残す必要がある。</p>
+        <pre class="code">apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: web-pdb
+spec:
+  maxUnavailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      app: web</pre>
+        <p>最初に避けたいのは「レプリカ 1 に <code>minAvailable: 1</code>」の組み合わせである。許容できる中断数が常に 0 になり、Eviction は毎回 429 で断られる。<code>kubectl drain</code> の <code>--timeout</code> は 0（無期限）が既定なので、ノード更新の自動化がそこで止まり続ける。<code>maxUnavailable: 0</code> や、<code>minAvailable</code> をレプリカ数と同じにした場合も同じことが起きる。迷ったら <code>maxUnavailable: 1</code> から始めるとよい。こちらはレプリカ数を増減しても「1 個ずつなら退かせてよい」という意味が変わらない。</p>
+        <p>次に見直したいのが <code>unhealthyPodEvictionPolicy</code> である（v1.31 で stable）。未指定時の既定 <code>IfHealthyBudget</code> では、Running だが Ready でない Pod は、アプリ全体が予算を満たしているときしか追い出せない。そのため CrashLoopBackOff の Pod を抱えたアプリがあると、壊れた Pod を守るために drain が詰まる。<code>AlwaysAllow</code> にすると Ready でない Pod は予算と無関係に追い出せるようになり、公式ドキュメントも drain の詰まりを防ぐ目的でこちらを推奨している。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>マネージド Kubernetes のノード更新や、Cluster Autoscaler・Karpenter によるノードの縮退は、drain と同じく Eviction API でノードを空にする。PDB が無いと更新のたびに短い全断が起きうるし、厳しすぎる PDB があると「アップグレードが終わらない」という形で表面化する。詰まったときは <code>kubectl get pdb -A</code> の <code>ALLOWED DISRUPTIONS</code> 列を見る。0 になっている PDB が原因であることが多い。PDB とは別に、Deployment に <code>topologySpreadConstraints</code> を <code>whenUnsatisfiable: DoNotSchedule</code> で書けば、レプリカがそもそも同じノードに偏らないようにできる。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>kind でワーカー 2 台のクラスタを作り、わざと 2 つの Pod を同じノードに寄せてから、PDB を置いて drain する。</p>
+        <pre class="code">printf 'kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\nnodes:\n- role: control-plane\n- role: worker\n- role: worker\n' &gt; kind-pdb.yaml
+kind create cluster --name pdb --config kind-pdb.yaml
+
+# worker2 を止めて、2 つの Pod を worker に寄せる
+kubectl cordon pdb-worker2
+kubectl create deployment web --image=nginx --replicas=2
+kubectl rollout status deployment/web
+kubectl uncordon pdb-worker2
+kubectl get pods -o wide
+
+# PDB を置いて drain する
+kubectl create pdb web-pdb --selector=app=web --min-available=1
+kubectl get pdb web-pdb
+kubectl drain pdb-worker --ignore-daemonsets
+
+# 後片付け
+kind delete cluster --name pdb</pre>
+        <p><code>kubectl get pdb</code> の <code>ALLOWED DISRUPTIONS</code> は 1 になる。drain では 1 つ目の Pod がすぐ追い出され、2 つ目には <code>Cannot evict pod as it would violate the pod's disruption budget</code> と <code>will retry after 5s</code> が出る。別の端末で <code>kubectl get pods -o wide -w</code> を流しておくと、pdb-worker2 の新しい Pod が Ready になった後で 2 つ目が退くのが見える。PDB を作る行を飛ばして同じ手順を踏むと、2 つの Pod が同時に Terminating になる。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">レプリカを 2 以上にすれば、ノード 1 台の停止では全断しない</span> — 既定のスケジューラの分散は努力目標であり、同じノードに並ぶことがある。並んだまま drain すれば両方同時に消える。</li>
+          <li><span class="wrong">PDB を置けば Pod は勝手に消されなくなる</span> — 効くのは Eviction API 経由の自発的な中断だけで、<code>kubectl delete</code>・ノード障害・ローリング更新は素通りする。</li>
+          <li><span class="wrong">PDB は厳しいほど安全</span> — 許容中断数が 0 の PDB は drain を無期限に止め、ノードの更新や縮退ができなくなる。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>kubectl drain</dt><dd>ノードを cordon したうえで、載っている Pod を Eviction API で追い出すコマンド。</dd>
+          <dt>cordon</dt><dd>ノードをスケジュール不可にし、新しい Pod が配置されないようにする操作。</dd>
+          <dt>Eviction API</dt><dd>PDB を照合してから Pod の削除を許可する API。断るときは 429 を返す。</dd>
+          <dt>PodDisruptionBudget</dt><dd>自発的な中断で同時に落としてよい Pod 数の上限（または残すべき下限）を宣言するリソース。</dd>
+          <dt>unhealthyPodEvictionPolicy</dt><dd>Ready でない Pod を予算と無関係に追い出してよいかを決める PDB のフィールド。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://kubernetes.io/docs/concepts/workloads/pods/disruptions/">Kubernetes Docs: Disruptions</a> — 自発的・非自発的な中断の区別と、PDB が素通りされるケースの一次情報。</li>
+          <li><a href="https://kubernetes.io/docs/tasks/run-application/configure-pdb/">Kubernetes Docs: Specifying a Disruption Budget for your Application</a> — minAvailable / maxUnavailable の切り上げ規則と unhealthyPodEvictionPolicy の挙動。</li>
+          <li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/">Kubernetes Docs: API-initiated Eviction</a> — 200 / 429 / 500 の意味と、許可後の終了処理の流れ。</li>
+          <li><a href="https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/">Kubernetes Docs: Safely Drain a Node</a> — drain と PDB を組み合わせたノード保守の手順。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>

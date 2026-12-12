@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-11T20:00:26+09:00</updated>
+  <updated>2026-12-12T20:19:51+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>ノードを 1 台メンテに出しただけなのに、なぜ Pod が 2 つとも同時に消えるのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-12.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-12.html</id>
+    <updated>2026-12-12T20:19:51+09:00</updated>
+    <summary>kubectl drain はノードの Pod をまとめて追い出すため、同じノードに偏ったレプリカは同時に消える。PodDisruptionBudget を置くと Eviction API が 429 で断り、代わりの Pod が Ready になるまで drain を待たせる。</summary>
+  </entry>
   <entry>
     <title>docker run しただけなのに、なぜ手元に root 所有の消せないファイルが残るのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-11.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-11-29.html</id>
     <updated>2026-11-29T11:24:01+09:00</updated>
     <summary>SQL は三値論理で WHERE は true の行だけを返すため、NULL を含む NOT IN はどの行でも true にならず 0 件になる。NOT EXISTS や IS DISTINCT FROM で避けられ、CHECK は逆に NULL を通す。</summary>
-  </entry>
-  <entry>
-    <title>同じ ORDER BY name なのに、なぜ手元と本番で並び順が変わるのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-11-28.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-11-28.html</id>
-    <updated>2026-11-28T12:26:44+09:00</updated>
-    <summary>文字列の並び順は DB 作成時に固定される collation が決め、C はバイト順、en_US は OS のロケール規則に従うため、環境差や OS 更新で ORDER BY とインデックスの結果が変わる。</summary>
   </entry>
 </feed>

@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tech Learning Daily — docker run しただけなのに、なぜ手元に root 所有の消せないファイルが残るのか？</title>
-  <meta name="description" content="カーネルはファイルの持ち主を名前ではなく数字の UID で記録し、既定の Docker はコンテナ内の UID をそのままホストに使う。だからコンテナの root が書いたファイルはホストでも root のものになる。">
+  <title>Tech Learning Daily — ノードを 1 台メンテに出しただけなのに、なぜ Pod が 2 つとも同時に消えるのか？</title>
+  <meta name="description" content="kubectl drain はノードの Pod をまとめて追い出すため、同じノードに偏ったレプリカは同時に消える。PDB を置けば追い出しを断らせ、代わりの Pod が Ready になるまで待たせられる。">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Tech Learning Daily">
-  <meta property="og:title" content="Tech Learning Daily — docker run しただけなのに、なぜ手元に root 所有の消せないファイルが残るのか？">
-  <meta property="og:description" content="カーネルはファイルの持ち主を名前ではなく数字の UID で記録し、既定の Docker はコンテナ内の UID をそのままホストに使う。だからコンテナの root が書いたファイルはホストでも root のものになる。">
+  <meta property="og:title" content="Tech Learning Daily — ノードを 1 台メンテに出しただけなのに、なぜ Pod が 2 つとも同時に消えるのか？">
+  <meta property="og:description" content="kubectl drain はノードの Pod をまとめて追い出すため、同じノードに偏ったレプリカは同時に消える。PDB を置けば追い出しを断らせ、代わりの Pod が Ready になるまで待たせられる。">
   <meta property="og:url" content="https://tech-learn.kaion-lab.com/">
   <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -22,7 +22,7 @@
   <div class="container">
     <header>
       <h1>Tech Learning Daily</h1>
-      <div class="date">2026-12-11 (Fri) — 第 147 号</div>
+      <div class="date">2026-12-12 (Sat) — 第 148 号</div>
       <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
     </header>
 
@@ -32,123 +32,132 @@
         <span class="difficulty">🌿 基礎</span>
         <span class="read-time">⏱ 約 7 分</span>
       </div>
-      <h2 class="article-title">docker run しただけなのに、なぜ手元に root 所有の消せないファイルが残るのか？</h2>
-      <p class="lead">Linux の開発機や CI で <code>docker run -v "$PWD":/app node npm install</code> を流した。終わってから <code>rm -rf node_modules</code> すると <code>Permission denied</code> で消せず、<code>ls -l</code> を見ると持ち主は <code>root</code> になっている。<code>sudo</code> した覚えはない。動かしたのはコンテナの中だけのはずなのに、なぜホストのファイルの持ち主まで root になるのだろうか。</p>
+      <h2 class="article-title">ノードを 1 台メンテに出しただけなのに、なぜ Pod が 2 つとも同時に消えるのか？</h2>
+      <p class="lead">レプリカ 2 の Deployment なら、1 台が落ちてももう 1 台が受けるはずだ。そう考えて、ノードのバージョンアップ前に <code>kubectl drain</code> を叩いた。ところがその数十秒、サービスは 503 を返し続けた。後で調べると、2 つの Pod はどちらも drain したノードに載っていた。冗長化したつもりの 2 台が、なぜ一度に消えたのだろうか。</p>
 
       <div class="tldr">
         <div class="box-title">🎯 3 行まとめ</div>
         <ul>
-          <li>Linux カーネルはファイルの持ち主を「ユーザー名」ではなく<strong>数字の UID</strong> で記録する。名前は <code>/etc/passwd</code> を引いて表示用に後から付けているだけである。</li>
-          <li>既定の Docker はユーザー名前空間を使わないので、コンテナ内の UID 0（root）は<strong>ホストの UID 0 そのもの</strong>として扱われ、バインドマウント先に書いたファイルは root 所有で残る。</li>
-          <li>対策は <code>--user "$(id -u):$(id -g)"</code> で書き手の UID を揃える、node_modules などを名前付きボリュームに逃がす、rootless モードで UID を対応付け直す、のいずれかになる。</li>
+          <li><code>kubectl drain</code> はノードを新規配置の対象から外し、そのノードの Pod を<strong>まとめて追い出す</strong>。スケジューラの分散は「なるべく」なので、レプリカが同じノードに偏ることは普通に起きる。</li>
+          <li><strong>PodDisruptionBudget（PDB）</strong>を置くと、追い出し要求（Eviction API）が「健全な Pod 数が下限を割る」場合に 429 で断られる。drain は 5 秒ごとに再試行しながら、代わりの Pod が Ready になるのを待つ。</li>
+          <li>PDB が止められるのは Eviction API 経由の自発的な中断だけである。<code>kubectl delete pod</code>、ノード障害、Deployment のローリング更新は止まらない。逆に下限を厳しくしすぎると drain は永久に終わらない。</li>
         </ul>
       </div>
 
       <section class="body-section">
-        <h3>ファイルの持ち主は「名前」ではなく「数字」</h3>
-        <p><strong>UID</strong>（User ID）は、カーネルがユーザーを識別するために使う整数である。プロセスは自分の UID を持って動き、ファイルを作ればその inode（ファイルのメタデータを格納する構造）に作成者の UID と GID（グループ ID）が数字のまま書き込まれる。</p>
-        <p><code>ls -l</code> に出る <code>dev</code> や <code>root</code> という名前は、<code>ls</code> が表示の直前に <code>/etc/passwd</code> を引いて数字を名前に置き換えた結果にすぎない。<code>ls -ln</code> を使えば置き換え前の数字がそのまま見える。root は「UID が 0 のユーザー」の慣習的な名前であり、カーネルにとって特別なのは名前ではなく 0 という値である。</p>
-        <p>この「数字が本体、名前は表示」という構造が、コンテナとホストのあいだで所有者が食い違って見える原因になる。コンテナはイメージ由来の別の <code>/etc/passwd</code> を持つので、同じ数字に別の名前が付いたり、名前が付かなかったりする。</p>
+        <h3>drain は「ノードを空にする」コマンド</h3>
+        <p><code>kubectl drain</code> は 2 つのことを順に行う。まず <strong>cordon</strong>（ノードをスケジュール不可にして、新しい Pod が載らないようにする操作）をかける。次に、そのノードで動いている Pod を順番待ちさせずに<strong>全部まとめて</strong>追い出しにかかる。追い出された Pod は Deployment が別ノードに作り直すが、新しい Pod がイメージを取得して Ready になるまでには時間がかかる。</p>
+        <p>では、なぜ 2 つのレプリカが同じノードに載っていたのか。kube-scheduler は設定がなければ、ノード単位で <code>maxSkew: 3</code>、<code>whenUnsatisfiable: ScheduleAnyway</code> という既定の分散ルールで動く。これは「ノード間の Pod 数の差を 3 以内に収めるよう努めるが、守れなくても配置はする」という意味であり、2 つが同じノードに並ぶことを禁止しない。片方のノードが混んでいた、後からノードを追加した、といった事情で偏りは簡単に生まれる。</p>
+        <p>偏った状態で drain すると、2 つの Pod が同時に終了処理に入り、Service の転送先（EndpointSlice）から両方とも外れる。代わりの Pod が Ready になるまでの間、転送先はゼロになる。これが冒頭の 503 の正体である。</p>
       </section>
 
       <section class="body-section">
-        <h3>コンテナの root はホストの root と同じ数字</h3>
-        <p>コンテナは別のマシンのように見えるので、中の root も「コンテナ内だけの偽の root」だと思いやすい。しかし実際は違う。Docker の公式ドキュメントは、コンテナ内の既定ユーザーを <code>root</code>（uid = 0）と明記している。そして既定の Docker Engine は <strong>ユーザー名前空間</strong>（コンテナ内外で UID の番号を付け替えるカーネル機能）を有効にしないため、この 0 はホストのカーネルから見ても 0 のままである。</p>
-        <p><strong>バインドマウント</strong>（<code>-v /ホストのパス:/コンテナのパス</code> で、ホストのディレクトリをそのままコンテナに見せる方式）は、コピーではなく同じディレクトリを共有する。コンテナ内の UID 0 のプロセスが <code>npm install</code> で書いたファイルは、ホストのディスク上でも UID 0 の所有として記録される。だから作業ユーザー（UID 1000 など）からは、他人のファイルとして削除や上書きを拒否される。</p>
-        <pre class="diagram">  コンテナ               ホスト
-┌──────────────┐  ┌──────────────┐
-│ /etc/passwd  │  │ /etc/passwd  │
-│ 0 = root     │  │ 0 = root     │
-│ 1000 = node  │  │ 1000 = dev   │
-└──────┬───────┘  └──────┬───────┘
-       │ 名前は表示用    │
-       ▼                 ▼
-┌────────────────────────────────┐
-│ カーネル / ディスク（共有）    │
-│ /app/node_modules  owner = 0   │
-│ /app/out.txt       owner = 1000│
-└────────────────────────────────┘
- 同じ 1000 がコンテナでは node、
- ホストでは dev と表示される</pre>
-        <p>逆向きの食い違いも同じ理屈で起きる。イメージの中で <code>node</code> という名前の UID と、ホストの作業ユーザーの UID が偶然同じ数字なら問題は出ないが、数字がずれていれば名前が一致していても別人として扱われる。</p>
+        <h3>「削除」と「追い出し」は別の API</h3>
+        <p>Pod を消す道は 2 本ある。<code>kubectl delete pod</code> が使う DELETE は無条件に消す。もう一方の <strong>Eviction API</strong> は「この Pod を退かせてよいか」をまず API サーバーに判定させる API で、<code>kubectl drain</code> はこちらを使う。</p>
+        <p>判定材料が <strong>PodDisruptionBudget（PDB）</strong>である。PDB は「このラベルの Pod は、自発的な中断で同時に何個まで落としてよいか」を宣言するリソースだ。API サーバーは Eviction を受け取ると対象 Pod を覆う PDB を照合し、許可できれば <code>200 OK</code> を返して通常の削除と同じ終了処理に進める。許可できなければ <code>429 Too Many Requests</code> を返して何もしない。PDB が 1 つも掛かっていない Pod には常に <code>200 OK</code> が返る。</p>
+        <pre class="diagram">kubectl drain worker-1
+  │ ① cordon: 新しい Pod を載せない
+  ▼
+② Pod ごとに Eviction を送る
+  │
+  ▼
+API サーバーが PDB を照合
+「健全な Pod − 1 が下限以上か？」
+  │                  │
+  │ はい             │ いいえ
+  ▼                  ▼
+200 OK             429 Too Many Requests
+終了処理に入る     drain は 5 秒後に再送
+  │                  ▲
+  ▼                  │
+別ノードの新 Pod ────┘
+が Ready になると次の Eviction が通る</pre>
+        <p>レプリカ 2・<code>minAvailable: 1</code> の PDB があれば、drain の 1 つ目の Eviction は通り、2 つ目は 429 で断られる。kubectl は <code>Cannot evict pod as it would violate the pod's disruption budget</code> を表示して 5 秒おきに再送し、別ノードで新しい Pod が Ready になって健全数が 2 に戻った時点で 2 つ目が通る。「健全」の判定には Pod の <code>Ready</code> 状態が使われるので、readinessProbe が実態を正しく反映しているほど PDB の守りも正確になる。</p>
       </section>
 
       <div class="analogy">
         <div class="box-title">🍱 たとえるなら</div>
-        <p>共用ロッカーの持ち主欄に「社員番号」だけが書かれている状況に近い。本社の名簿では 0 番は社長、支社の名簿でも 0 番は社長である。支社（コンテナ）で 0 番の名札を付けた人が荷物を入れると、本社（ホスト）の名簿で引いても持ち主は社長になる。ロッカーに書かれているのは番号だけで、どちらの名簿で引くかによって表示される名前が変わるだけだ。</p>
+        <p>店のフロアに「常に 1 人は立たせる」というシフト表（PDB）が貼ってある。本部から「研修に出してほしい」と依頼（Eviction）が来たら、店長はシフト表を見て、1 人残るなら送り出し、残らないなら「代わりが来るまで待って」と断る。ただし店長を通さずに本人を直接帰らせた場合（delete）や、急病で倒れた場合（ノード障害）は、シフト表には止める力がない。</p>
       </div>
 
       <section class="body-section">
-        <h3>書き手の UID を揃える 3 つの方法</h3>
-        <p>1 つ目は、実行時に UID を指定する方法である。<code>--user</code>（<code>-u</code>）は uid や uid:gid の数字を受け付け、ドキュメントによれば名前で指定する場合だけそのユーザーがコンテナ内に存在する必要がある。数字なら <code>/etc/passwd</code> に無くても動くので、ホストの自分の UID をそのまま渡せる。</p>
-        <pre class="code">docker run --rm \
-  --user "$(id -u):$(id -g)" \
-  -e HOME=/tmp \
-  -v "$PWD":/app -w /app \
-  node npm install</pre>
-        <p>こうすると生成物は最初から自分の所有になる。代わりに、コンテナ内ではその UID に名前もホームディレクトリも無い状態になり、ホームにキャッシュを書くツールが失敗することがある。上の例で <code>HOME=/tmp</code> を渡しているのはその回避であり、指定しないとツールによってはキャッシュ先を作れずに落ちる。</p>
-        <p>2 つ目は、ホストと共有する必要のないディレクトリをバインドマウントから外す方法である。<code>node_modules</code> を名前付きボリューム（Docker が管理する領域に置かれるボリューム）にすれば、root が書いてもホストの作業ツリーには何も残らない。3 つ目は、Dockerfile の <code>USER</code> で非 root ユーザーを既定にし、その UID をビルド引数でホストに合わせる方法である。開発環境でも本番でも root で動かさない構成になるため、権限の面でも得をする。</p>
+        <h3>PDB は Pod を「守る」ものではない</h3>
+        <p>名前から、PDB を置けば Pod が勝手に消えなくなると思いやすい。しかし実際は、PDB は Eviction API の判定に使われる数字でしかない。公式ドキュメントも、Deployment や Pod の削除は PDB を素通りすると明記している。ハードウェア故障やカーネルパニックといった非自発的な中断も防げない。ただし、そうして落ちた Pod も予算を消費した扱いになるので、その間の drain はより慎重になる。</p>
+        <p>Deployment のローリング更新も PDB では止まらない。更新中に入れ替わる Pod は予算の計算には入るが、更新の速さを決めるのは Deployment 側の <code>maxUnavailable</code> / <code>maxSurge</code> である。同じ名前のフィールドが PDB と Deployment の両方にあるので混同しやすいが、効く場面が別である。</p>
       </section>
 
       <section class="body-section">
-        <h3>番号を付け替える: userns-remap と rootless</h3>
-        <p>ユーザー名前空間を有効にすると、カーネルはコンテナ内の UID を別の番号に付け替えて扱う。対応表は各プロセスの <code>/proc/&lt;pid&gt;/uid_map</code> に「内側の開始 ID・外側の開始 ID・範囲の長さ」の 3 つの数字で書かれ、ファイルを作るときの所有者もこの表で外側の番号に変換される。既定の Docker でこれを覗くと <code>0 0 4294967295</code> となっており、「0 から全範囲を同じ番号に写す」つまり付け替えていないことが読み取れる。</p>
-        <p>Docker デーモンの <code>userns-remap</code> 設定を使うと、<code>/etc/subuid</code> の範囲（公式ドキュメントの例では <code>231072:65536</code>）が使われ、コンテナの root はホストの 231072 という権限の無い番号になる。コンテナを抜け出されても被害が小さくなる一方で、バインドマウントしたファイルは今度は 231072 の所有になり、自分では消せない点は変わらない。公式ドキュメントも、ホストのボリュームを使う場合は所有権を事前に整えておく必要があると述べている。</p>
-        <p>一方 <strong>rootless モード</strong>（Docker デーモンもコンテナも一般ユーザーの権限で動かす構成）では、デーモン自体が起動ユーザーのユーザー名前空間の中で動き、コンテナの root は起動したユーザー自身の UID に対応付けられる。このため root で書いたファイルもホストでは自分の所有になる。開発機の Linux で所有者問題を根本から消したい場合の選択肢になる。</p>
-      </section>
-
-      <section class="body-section">
-        <h3>Mac では起きないのに Linux で起きる理由</h3>
-        <p>この問題は Mac の Docker Desktop で開発している間は表に出にくい。Docker Desktop はコンテナを Mac の中の Linux VM で動かし、Mac のディレクトリはファイル共有の仕組みを介して VM に見せている。旧来のファイル共有実装 osxfs のドキュメントは、コンテナ内のプロセスは Docker を起動した Mac ユーザーと同じ権限でファイルにアクセスすると説明しており、ホスト側の実ファイルは自分の所有として扱われる。</p>
-        <p>CI の Linux ランナーや Linux の開発機では、この翻訳層が無い。カーネルを直接共有しているので、コンテナ内の 0 がそのまま 0 として書き込まれる。「手元では問題ないのに CI の後片付けで <code>Permission denied</code> になる」という報告の多くは、この環境差による。</p>
+        <h3>下限の書き方次第で drain が永久に止まる</h3>
+        <p>PDB には <code>minAvailable</code>（最低何個を健全に保つか）か <code>maxUnavailable</code>（何個まで落としてよいか）のどちらか一方を書く。整数でも <code>"50%"</code> のような割合でもよく、割合は切り上げで計算される。たとえば 7 個に対して <code>minAvailable: "50%"</code> なら 4 個を残す必要がある。</p>
+        <pre class="code">apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: web-pdb
+spec:
+  maxUnavailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      app: web</pre>
+        <p>最初に避けたいのは「レプリカ 1 に <code>minAvailable: 1</code>」の組み合わせである。許容できる中断数が常に 0 になり、Eviction は毎回 429 で断られる。<code>kubectl drain</code> の <code>--timeout</code> は 0（無期限）が既定なので、ノード更新の自動化がそこで止まり続ける。<code>maxUnavailable: 0</code> や、<code>minAvailable</code> をレプリカ数と同じにした場合も同じことが起きる。迷ったら <code>maxUnavailable: 1</code> から始めるとよい。こちらはレプリカ数を増減しても「1 個ずつなら退かせてよい」という意味が変わらない。</p>
+        <p>次に見直したいのが <code>unhealthyPodEvictionPolicy</code> である（v1.31 で stable）。未指定時の既定 <code>IfHealthyBudget</code> では、Running だが Ready でない Pod は、アプリ全体が予算を満たしているときしか追い出せない。そのため CrashLoopBackOff の Pod を抱えたアプリがあると、壊れた Pod を守るために drain が詰まる。<code>AlwaysAllow</code> にすると Ready でない Pod は予算と無関係に追い出せるようになり、公式ドキュメントも drain の詰まりを防ぐ目的でこちらを推奨している。</p>
       </section>
 
       <div class="practical">
         <div class="box-title">💼 実務でどう出会うか</div>
-        <p>典型は CI である。GitHub Actions の Linux ランナーで <code>docker run -v ${{ github.workspace }}:/app ...</code> としてビルドやテストを回すと、生成物が root 所有でワークスペースに残る。同じジョブの後続ステップがファイルを書き換えられなかったり、セルフホストランナーでは次のジョブのチェックアウト時に古いファイルを消せず失敗したりする。<code>docker compose</code> で開発環境を組んでいる場合も、Linux のメンバーだけ <code>log/</code> や <code>tmp/</code> が消せないと言い出したら同じ原因を疑ってよい。compose なら <code>user: "1000:1000"</code> のようにサービスに UID:GID を書けば <code>--user</code> と同じ効果になる。</p>
+        <p>マネージド Kubernetes のノード更新や、Cluster Autoscaler・Karpenter によるノードの縮退は、drain と同じく Eviction API でノードを空にする。PDB が無いと更新のたびに短い全断が起きうるし、厳しすぎる PDB があると「アップグレードが終わらない」という形で表面化する。詰まったときは <code>kubectl get pdb -A</code> の <code>ALLOWED DISRUPTIONS</code> 列を見る。0 になっている PDB が原因であることが多い。PDB とは別に、Deployment に <code>topologySpreadConstraints</code> を <code>whenUnsatisfiable: DoNotSchedule</code> で書けば、レプリカがそもそも同じノードに偏らないようにできる。</p>
       </div>
 
       <div class="hands-on">
         <div class="box-title">⌨️ 手を動かす（5 分）</div>
-        <p>コンテナ内で書き手の UID によってファイルの所有者番号が変わること、名前は表示用でしかないこと、既定では UID の付け替えが無いことを確かめる（Docker Desktop がインストール済みの Mac で動く）。</p>
-        <pre class="code">mkdir -p /tmp/uidtest &amp;&amp; cd /tmp/uidtest
-docker run --rm -v "$PWD":/work alpine \
-  sh -c 'touch /work/by-root; id'
-docker run --rm --user 4242:4242 \
-  -v "$PWD":/work alpine \
-  sh -c 'touch /work/by-4242; id; ls -ln /work'
-docker run --rm alpine cat /proc/self/uid_map
-ls -ln /tmp/uidtest</pre>
-        <p>1 回目の <code>id</code> は <code>uid=0(root)</code>、2 回目は <code>uid=4242</code> と名前の付かない数字だけが出るはずだ。alpine の <code>/etc/passwd</code> に 4242 が無いので名前が引けないだけで、ファイルは問題なく作れている。2 回目の <code>ls -ln</code> ではコンテナから見た所有者が <code>0</code> と <code>4242</code> に分かれる。<code>uid_map</code> は <code>0 0 4294967295</code> で、番号の付け替えが無いことを示す。最後の Mac 側の <code>ls -ln</code> では、ファイル共有層を通るため所有者の見え方がコンテナ内と一致しない場合がある。Linux 機で同じことをすると、コンテナ内の数字がそのままホストに出る。</p>
+        <p>kind でワーカー 2 台のクラスタを作り、わざと 2 つの Pod を同じノードに寄せてから、PDB を置いて drain する。</p>
+        <pre class="code">printf 'kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\nnodes:\n- role: control-plane\n- role: worker\n- role: worker\n' &gt; kind-pdb.yaml
+kind create cluster --name pdb --config kind-pdb.yaml
+
+# worker2 を止めて、2 つの Pod を worker に寄せる
+kubectl cordon pdb-worker2
+kubectl create deployment web --image=nginx --replicas=2
+kubectl rollout status deployment/web
+kubectl uncordon pdb-worker2
+kubectl get pods -o wide
+
+# PDB を置いて drain する
+kubectl create pdb web-pdb --selector=app=web --min-available=1
+kubectl get pdb web-pdb
+kubectl drain pdb-worker --ignore-daemonsets
+
+# 後片付け
+kind delete cluster --name pdb</pre>
+        <p><code>kubectl get pdb</code> の <code>ALLOWED DISRUPTIONS</code> は 1 になる。drain では 1 つ目の Pod がすぐ追い出され、2 つ目には <code>Cannot evict pod as it would violate the pod's disruption budget</code> と <code>will retry after 5s</code> が出る。別の端末で <code>kubectl get pods -o wide -w</code> を流しておくと、pdb-worker2 の新しい Pod が Ready になった後で 2 つ目が退くのが見える。PDB を作る行を飛ばして同じ手順を踏むと、2 つの Pod が同時に Terminating になる。</p>
       </div>
 
       <div class="misconceptions">
         <div class="box-title">🙅 よくある誤解</div>
         <ul>
-          <li><span class="wrong">コンテナの root はコンテナの中だけの権限しか持たない</span> — 既定の Docker はユーザー名前空間を使わないので、カーネルにとってはホストと同じ UID 0 である。権限が絞られているのは capabilities などの別の仕組みによるもので、バインドマウント先のファイルには root として書き込む。</li>
-          <li><span class="wrong">コンテナとホストでユーザー名を揃えれば所有者も揃う</span> — カーネルが比べるのは数字だけである。コンテナの <code>app</code> が 1000、ホストの <code>app</code> が 1001 なら別人として扱われる。揃えるべきは名前ではなく UID / GID の値だ。</li>
-          <li><span class="wrong">userns-remap を有効にすれば消せないファイル問題も解決する</span> — userns-remap はコンテナの root をホストの権限の無い番号に写すもので、書いたファイルはその番号の所有になる。自分の UID で書きたいなら <code>--user</code> か rootless モードを使う。</li>
+          <li><span class="wrong">レプリカを 2 以上にすれば、ノード 1 台の停止では全断しない</span> — 既定のスケジューラの分散は努力目標であり、同じノードに並ぶことがある。並んだまま drain すれば両方同時に消える。</li>
+          <li><span class="wrong">PDB を置けば Pod は勝手に消されなくなる</span> — 効くのは Eviction API 経由の自発的な中断だけで、<code>kubectl delete</code>・ノード障害・ローリング更新は素通りする。</li>
+          <li><span class="wrong">PDB は厳しいほど安全</span> — 許容中断数が 0 の PDB は drain を無期限に止め、ノードの更新や縮退ができなくなる。</li>
         </ul>
       </div>
 
       <div class="glossary">
         <div class="box-title">📖 用語ミニ辞典</div>
         <dl>
-          <dt>UID</dt><dd>カーネルがユーザーを識別する整数。ファイルの所有者もこの数字で記録される。</dd>
-          <dt>バインドマウント</dt><dd>ホストのディレクトリをコピーせずそのままコンテナ内に見せるマウント方式。</dd>
-          <dt>ユーザー名前空間</dt><dd>コンテナの内側と外側で UID / GID の番号を付け替えるカーネル機能。</dd>
-          <dt>uid_map</dt><dd>ユーザー名前空間の対応表。「内側の開始 ID・外側の開始 ID・長さ」で範囲を写す。</dd>
-          <dt>rootless モード</dt><dd>Docker デーモンとコンテナを一般ユーザーの権限とユーザー名前空間の中で動かす構成。</dd>
+          <dt>kubectl drain</dt><dd>ノードを cordon したうえで、載っている Pod を Eviction API で追い出すコマンド。</dd>
+          <dt>cordon</dt><dd>ノードをスケジュール不可にし、新しい Pod が配置されないようにする操作。</dd>
+          <dt>Eviction API</dt><dd>PDB を照合してから Pod の削除を許可する API。断るときは 429 を返す。</dd>
+          <dt>PodDisruptionBudget</dt><dd>自発的な中断で同時に落としてよい Pod 数の上限（または残すべき下限）を宣言するリソース。</dd>
+          <dt>unhealthyPodEvictionPolicy</dt><dd>Ready でない Pod を予算と無関係に追い出してよいかを決める PDB のフィールド。</dd>
         </dl>
       </div>
 
       <div class="further-reading">
         <div class="box-title">🔗 もっと深く</div>
         <ul>
-          <li><a href="https://docs.docker.com/engine/containers/run/">Docker Docs: Running containers</a> — 既定ユーザーが root（uid 0）であることと <code>--user</code> の受け付ける形式の一次情報。</li>
-          <li><a href="https://docs.docker.com/engine/security/userns-remap/">Docker Docs: Isolate containers with a user namespace</a> — userns-remap と <code>/etc/subuid</code> の対応付け、バインドマウントでの制約。</li>
-          <li><a href="https://docs.docker.com/engine/security/rootless/">Docker Docs: Rootless mode</a> — デーモンごと一般ユーザーで動かす構成の前提条件と導入手順。</li>
-          <li><a href="https://man7.org/linux/man-pages/man7/user_namespaces.7.html">user_namespaces(7) man page</a> — uid_map の書式と、ファイル作成時に ID が外側へ変換される規則。</li>
+          <li><a href="https://kubernetes.io/docs/concepts/workloads/pods/disruptions/">Kubernetes Docs: Disruptions</a> — 自発的・非自発的な中断の区別と、PDB が素通りされるケースの一次情報。</li>
+          <li><a href="https://kubernetes.io/docs/tasks/run-application/configure-pdb/">Kubernetes Docs: Specifying a Disruption Budget for your Application</a> — minAvailable / maxUnavailable の切り上げ規則と unhealthyPodEvictionPolicy の挙動。</li>
+          <li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/">Kubernetes Docs: API-initiated Eviction</a> — 200 / 429 / 500 の意味と、許可後の終了処理の流れ。</li>
+          <li><a href="https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/">Kubernetes Docs: Safely Drain a Node</a> — drain と PDB を組み合わせたノード保守の手順。</li>
         </ul>
       </div>
     </article>
@@ -156,6 +165,11 @@ ls -ln /tmp/uidtest</pre>
     <!-- recent:start -->
     <section class="section recent-articles">
       <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-12-11.html">docker run しただけなのに、なぜ手元に root 所有の消せないファイルが残るのか？</a></h3>
+        <div class="summary">カーネルはファイルの持ち主を名前ではなく数字の UID で記録し、既定の Docker はコンテナ内の root（UID 0）をホストの root のまま扱うため、バインドマウントに書いた生成物は root 所有で残る。--user で UID を揃える・名前付きボリュームに逃がす・rootless で付け替える、の 3 つの対処まで。</div>
+        <div class="meta"><span class="tag tag-container">Container</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-11</span></div>
+      </div>
       <div class="card">
         <h3><a href="archive/2026-12-10.html">CSP を 1 行足しただけなのに、なぜ自分で書いた script タグまで動かなくなるのか？</a></h3>
         <div class="summary">CSP の script-src は正規のインライン script と注入された script を区別できないため全部止める。応答ごとの nonce や hash で自分の script にだけ印を付けて通す仕組みと、strict CSP・Report-Only での段階導入を解説する。</div>
@@ -170,11 +184,6 @@ ls -ln /tmp/uidtest</pre>
         <h3><a href="archive/2026-12-08.html">見た目は同じ「が」なのに、なぜ文字列比較は一致しないのか？</a></h3>
         <div class="summary">「が」は 1 文字（U+304C）でも「か」＋結合用濁点（U+3099）でも書け、バイト比較は両者を別物と判定する。Mac の APFS は違いを隠すが Linux や DB で表面化するので、入力境界で NFC に揃え、全角・半角の吸収は NFKC の検索キーで行う。</div>
         <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-08</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-12-07.html">Pod を 3 台に増やしたのに、なぜ gRPC のリクエストは 1 台にしか届かないのか？</a></h3>
-        <div class="summary">Kubernetes の Service は接続単位で Pod を選び、gRPC は 1 本の HTTP/2 接続に全 RPC を多重化するため、Pod を増やしても負荷が 1 台に偏る。その仕組みと 3 系統の対策。</div>
-        <div class="meta"><span class="tag tag-container">Container</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-07</span></div>
       </div>
       <div class="recent-more"><a href="archive/">アーカイブですべて見る →</a></div>
     </section>
