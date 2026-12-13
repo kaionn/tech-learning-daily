@@ -38,9 +38,9 @@
         <span class="row-label">カテゴリ</span>
         <button class="chip on" data-cat="">すべて</button>
         <button class="chip" data-cat="container">Container <span class="chip-count">23</span></button>
+        <button class="chip" data-cat="network">Network <span class="chip-count">20</span></button>
         <button class="chip" data-cat="db">DB <span class="chip-count">19</span></button>
         <button class="chip" data-cat="lang">Lang <span class="chip-count">19</span></button>
-        <button class="chip" data-cat="network">Network <span class="chip-count">19</span></button>
         <button class="chip" data-cat="security">Security <span class="chip-count">12</span></button>
         <button class="chip" data-cat="arch">Arch <span class="chip-count">10</span></button>
         <button class="chip" data-cat="infra">Infra <span class="chip-count">10</span></button>
@@ -63,6 +63,13 @@
 
     <section class="section month" data-month="2026-12">
       <div class="section-title">2026 年 12 月 <span class="count"></span></div>
+      <div class="card" data-cat="network" data-diff="基礎"
+           data-search="dns の向き先を変えたのに、なぜ一部のユーザーは旧サーバーに繋がり続けるのか？ dns の変更は世界へ伝わるのではなく、各リゾルバのキャッシュが ttl 切れで消えるのを待つだけだ。ttl を前もって下げる理由と、ttl どおりに動かないキャッシュや接続を解説する。" data-terms="権威 DNS サーバー / フルリゾルバ / スタブリゾルバ / TTL / ネガティブキャッシュ">
+        <h3><a href="2026-12-13.html">DNS の向き先を変えたのに、なぜ一部のユーザーは旧サーバーに繋がり続けるのか？</a></h3>
+        <div class="summary">DNS の変更は世界へ伝わるのではなく、各リゾルバのキャッシュが TTL 切れで消えるのを待つだけだ。TTL を前もって下げる理由と、TTL どおりに動かないキャッシュや接続を解説する。</div>
+        <div class="term-hit"></div>
+        <div class="meta"><span class="tag tag-network">Network</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-13</span></div>
+      </div>
       <div class="card" data-cat="container" data-diff="基礎"
            data-search="ノードを 1 台メンテに出しただけなのに、なぜ pod が 2 つとも同時に消えるのか？ kubectl drain はノードの pod をまとめて追い出すため、同じノードに偏ったレプリカは同時に消える。poddisruptionbudget が eviction api を 429 で断らせる仕組みと、drain を永久に止めてしまう設定の落とし穴を解説する。" data-terms="kubectl drain / cordon / Eviction API / PodDisruptionBudget / unhealthyPodEvictionPolicy">
         <h3><a href="2026-12-12.html">ノードを 1 台メンテに出しただけなのに、なぜ Pod が 2 つとも同時に消えるのか？</a></h3>

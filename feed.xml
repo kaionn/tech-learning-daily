@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-12T20:19:51+09:00</updated>
+  <updated>2026-12-13T18:13:02+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>DNS の向き先を変えたのに、なぜ一部のユーザーは旧サーバーに繋がり続けるのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-13.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-13.html</id>
+    <updated>2026-12-13T18:13:02+09:00</updated>
+    <summary>DNS の変更は伝わるのではなく、各リゾルバのキャッシュが変更前の TTL 切れで消えるのを待つだけだ。移行前に TTL を下げ、旧サーバーは張りっぱなしの接続が尽きるまで残す。</summary>
+  </entry>
   <entry>
     <title>ノードを 1 台メンテに出しただけなのに、なぜ Pod が 2 つとも同時に消えるのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-12.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-11-30.html</id>
     <updated>2026-11-30T11:50:18+09:00</updated>
     <summary>Redis はコマンドを 1 本のスレッドで順に実行するため、全キーを舐める KEYS は実行中ほかの全クライアントを待たせる。列挙は SCAN、削除は UNLINK、調査は SLOWLOG を使う。</summary>
-  </entry>
-  <entry>
-    <title>除外リストに NULL が 1 つ混じっただけなのに、なぜ NOT IN の結果は 0 件になるのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-11-29.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-11-29.html</id>
-    <updated>2026-11-29T11:24:01+09:00</updated>
-    <summary>SQL は三値論理で WHERE は true の行だけを返すため、NULL を含む NOT IN はどの行でも true にならず 0 件になる。NOT EXISTS や IS DISTINCT FROM で避けられ、CHECK は逆に NULL を通す。</summary>
   </entry>
 </feed>
