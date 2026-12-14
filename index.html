@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tech Learning Daily — DNS の向き先を変えたのに、なぜ一部のユーザーは旧サーバーに繋がり続けるのか？</title>
-  <meta name="description" content="DNS の変更は世界へ「伝わる」のではなく、各地のリゾルバのキャッシュが TTL 切れで消えるのを待つだけだ。移行前に TTL を下げ、旧サーバーは古い TTL と張りっぱなしの接続が尽きるまで残す。">
+  <title>Tech Learning Daily — ファイル名にスペースが 1 つあっただけなのに、なぜシェルスクリプトは存在しないファイルを消そうとするのか？</title>
+  <meta name="description" content="引用符なしの $f は展開後に IFS で単語分割され、断片はさらにワイルドカード展開される。&quot;$f&quot; と &quot;$@&quot;、配列で 1 値 1 引数を守る仕組みを解説する。">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Tech Learning Daily">
-  <meta property="og:title" content="Tech Learning Daily — DNS の向き先を変えたのに、なぜ一部のユーザーは旧サーバーに繋がり続けるのか？">
-  <meta property="og:description" content="DNS の変更は世界へ「伝わる」のではなく、各地のリゾルバのキャッシュが TTL 切れで消えるのを待つだけだ。移行前に TTL を下げ、旧サーバーは古い TTL と張りっぱなしの接続が尽きるまで残す。">
+  <meta property="og:title" content="Tech Learning Daily — ファイル名にスペースが 1 つあっただけなのに、なぜシェルスクリプトは存在しないファイルを消そうとするのか？">
+  <meta property="og:description" content="引用符なしの $f は展開後に IFS で単語分割され、断片はさらにワイルドカード展開される。&quot;$f&quot; と &quot;$@&quot;、配列で 1 値 1 引数を守る仕組みを解説する。">
   <meta property="og:url" content="https://tech-learn.kaion-lab.com/">
   <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -22,133 +22,121 @@
   <div class="container">
     <header>
       <h1>Tech Learning Daily</h1>
-      <div class="date">2026-12-13 (Sun) — 第 149 号</div>
+      <div class="date">2026-12-14 (Mon) — 第 150 号</div>
       <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
     </header>
 
     <article class="article">
       <div class="meta-bar">
-        <span class="tag tag-network">Network</span>
+        <span class="tag tag-dev">Dev</span>
         <span class="difficulty">🌿 基礎</span>
         <span class="read-time">⏱ 約 7 分</span>
       </div>
-      <h2 class="article-title">DNS の向き先を変えたのに、なぜ一部のユーザーは旧サーバーに繋がり続けるのか？</h2>
-      <p class="lead">新しいサーバーへの移行日、<code>api.example.com</code> の A レコードを新しい IP に書き換えた。自分の Mac から <code>dig</code> すると新しい IP が返る。ところが翌朝になっても、旧サーバーのアクセスログには一部のユーザーからのリクエストが流れ続けている。DNS は書き換えたのに、その人たちはどこで古い住所を手に入れているのだろうか。</p>
+      <h2 class="article-title">ファイル名にスペースが 1 つあっただけなのに、なぜシェルスクリプトは存在しないファイルを消そうとするのか？</h2>
+      <p class="lead">古いレポートを掃除する小さなスクリプトに <code>f="my report.txt"</code> と <code>rm $f</code> を書いた。実行すると <code>rm: my: No such file or directory</code> と <code>rm: report.txt: No such file or directory</code> の 2 行が出て、肝心のファイルは残っている。変数には 1 つのファイル名を入れたはずなのに、<code>rm</code> はなぜ 2 つのファイルを探しに行ったのだろうか。</p>
 
       <div class="tldr">
         <div class="box-title">🎯 3 行まとめ</div>
         <ul>
-          <li>DNS の答えは途中のリゾルバにキャッシュされ、レコードに付いた TTL（秒数）が尽きるまで権威サーバーに聞き直されない。変更が「伝わる」仕組みは無く、古いキャッシュが期限切れするのを待つだけだ。</li>
-          <li>変更前に配られた TTL が 1 日なら、書き換えた後も最大 1 日は旧 IP が使われうる。だから移行の前に TTL を下げておき、下げた値が行き渡るまで待ってから向き先を変える。</li>
-          <li>TTL が切れても、張りっぱなしの keep-alive 接続やプロセス内の DNS キャッシュは古い IP を使い続ける。旧サーバーは接続が尽きるまで止めない。</li>
+          <li>bash は引用符なしの <code>$f</code> を展開した<strong>後</strong>に、結果を <code>IFS</code>（既定はスペース・タブ・改行）でもう一度単語に切る。これが<strong>単語分割</strong>だ。</li>
+          <li>切られた断片に <code>*</code> <code>?</code> <code>[</code> があればファイル名展開まで走る。空の変数は引数ごと消える。</li>
+          <li><code>"$f"</code>・<code>"$@"</code>・配列 <code>"${args[@]}"</code> と書けば「1 つの値＝1 つの引数」が保たれる。迷ったら二重引用符で囲む。</li>
         </ul>
       </div>
 
       <section class="body-section">
-        <h3>DNS は毎回「持ち主」に聞きに行くわけではない</h3>
-        <p>名前解決には 3 種類の登場人物がいる。アプリや OS の中にいて問い合わせを投げるだけの<strong>スタブリゾルバ</strong>、ISP や <code>1.1.1.1</code>・<code>8.8.8.8</code> のように利用者に代わって答えを探し回る<strong>フルリゾルバ</strong>（キャッシュ DNS サーバー）、そしてそのドメインのレコードの正本を持つ<strong>権威 DNS サーバー</strong>（Route 53 や Cloudflare DNS がこれにあたる）だ。</p>
-        <p>レコードを書き換えたとき、変わるのは権威サーバーの正本だけである。利用者の問い合わせはまずフルリゾルバに届き、フルリゾルバは手元のキャッシュに答えがあれば権威サーバーに聞かずにそれを返す。世界中の利用者が毎回権威サーバーに直接聞いていたら、権威サーバーへの問い合わせ量は利用者数に比例して膨らむ。キャッシュはその負荷と往復時間を削るための設計だ。</p>
-        <pre class="diagram">  ブラウザ/アプリ
-  ┌──────────────┐  ① キャッシュ: OS・
-  │ スタブ       │     ランタイム・接続
-  └──────┬───────┘
-         ▼
-  ┌──────────────┐  ② キャッシュ:
-  │ フルリゾルバ │     ISP / 1.1.1.1
-  └──────┬───────┘
-         ▼  ①②に無いときだけ
-  ┌──────────────┐
-  │ 権威サーバー │  ← ここだけ書き換え
-  └──────────────┘     (Route 53 等)</pre>
-        <p>移行日に自分の <code>dig</code> が新しい IP を返したのは、自分が使うリゾルバのキャッシュがたまたま空だったか、期限切れだったからにすぎない。旧サーバーに来ている人は、まだ古い答えを抱えた別のリゾルバを使っている。</p>
+        <h3>コマンドは「文字列」ではなく「引数の配列」として渡される</h3>
+        <p>プログラムが受け取るのは 1 本のコマンド行ではなく、<strong>引数リスト</strong>（<code>argv</code>。C の <code>main</code> が受け取る文字列の配列で、1 要素が 1 つの引数）だ。<code>rm</code> は <code>argv</code> の要素を 1 つずつファイル名として扱う。だから問題は「シェルがコマンド行をどこで区切って <code>argv</code> を作ったか」に尽きる。</p>
+        <p>シェルは行をまずトークン（単語）に分け、その後に一連の<strong>展開</strong>（<code>$f</code> や <code>~</code> などを実際の値に置き換える処理）を行う。Bash のマニュアルが定める順序は、ブレース展開 → チルダ展開・変数展開・算術展開・コマンド置換 → <strong>単語分割</strong> → ファイル名展開 → 引用符除去だ。同じマニュアルは、単語の数を増やしうるのはブレース展開・単語分割・ファイル名展開の 3 つ（と <code>"$@"</code> などの例外）だけだと書いている。<code>rm $f</code> が 2 引数に化けた犯人は、このうち単語分割だ。</p>
       </section>
 
       <section class="body-section">
-        <h3>TTL は「あと何秒使ってよいか」のカウントダウン</h3>
-        <p>キャッシュしてよい期間を決めるのが、各レコードに付いた <strong>TTL</strong>（Time To Live）だ。RFC 1035 は TTL を「レコードを破棄するまでキャッシュしてよい秒数」と定義している。決めるのはレコードの持ち主で、権威サーバーに登録するときに一緒に書く値である。</p>
-        <pre class="code">; 移行前のゾーン（TTL 86400 秒 = 1 日）
-api.example.com.  86400  IN  A  203.0.113.10</pre>
-        <p>フルリゾルバはこの答えを受け取った時刻から TTL を減らしながら保持し、別の利用者に返すときは残り秒数を TTL として渡す。<code>dig</code> を 2 回叩くと TTL の数字が減っていくのはこのためだ。この例だと、書き換えの 1 秒前に答えを受け取ったリゾルバは、書き換え後もほぼ丸 1 日、旧 IP <code>203.0.113.10</code> を返し続ける。</p>
-        <p>よく「DNS の浸透を待つ」と言う。新しい情報がサーバーからサーバーへ広がっていくように聞こえるが、実際には権威サーバーから変更を押し広げる仕組みは無い。各リゾルバが持つ古いキャッシュがそれぞれの時刻に期限切れになり、次の問い合わせで新しい答えを取りに来るのを待っているだけである。だから待ち時間の上限は「変更前に配った TTL」で決まり、書き換え後に TTL を短くしても、すでに配られた古い TTL の残りは縮まない。</p>
+        <h3>展開された値は、もう一度切り直される</h3>
+        <p>変数の中身はそのまま 1 引数になる、と考えるのが自然だ。しかし実際は逆で、Bash は「二重引用符の内側で起きなかった」変数展開・コマンド置換・算術展開の結果を走査し、<code>IFS</code>（Internal Field Separator。区切り文字として使う文字の集合を持つシェル変数）に含まれる文字で切る。<code>IFS</code> が未設定ならスペース・タブ・改行の 3 文字として振る舞う。行の先頭で区切ったのと同じ空白の規則が、展開の<strong>結果</strong>にもう一度適用されるわけだ。</p>
+        <pre class="diagram">rm $f   （f="my report.txt"）
+   │ 変数展開
+   ▼
+rm my report.txt   ← まだ 1 単語
+   │ 単語分割（IFS のスペースで切る）
+   ▼
+┌────┬────┬────────────┐
+│ rm │ my │ report.txt │ argv は 3 個
+└────┴────┴────────────┘
+
+rm "$f"
+   │ 変数展開（引用符内は分割しない）
+   ▼
+┌────┬───────────────┐
+│ rm │ my report.txt │ argv は 2 個
+└────┴───────────────┘</pre>
+        <p>二重引用符の役割はここにある。<code>"$f"</code> の展開結果は単語分割の対象から外れ、最後の引用符除去で <code>"</code> だけが取り除かれる。引用符は値を「文字列にする」記号というより、「この範囲を切るな」という単語分割への指示だと捉えると挙動を予測しやすい。</p>
       </section>
 
       <div class="analogy">
         <div class="box-title">🍱 たとえるなら</div>
-        <p>店の移転を、各家庭に配ったチラシで知らせている状況に似ている。チラシには「この情報は 1 日有効」と書いてあり、受け取った家庭は期限内なら店に電話せずチラシを見て古い住所へ向かう。移転当日に本店の看板を掛け替えても、手元のチラシは書き換わらない。移転を予定しているなら、前もって「有効期限 5 分」のチラシに配り替えておく必要がある。</p>
+        <p>宛名ラベルを読み上げて配送伝票に書き写す係がいる。この係は「空白があったら別の宛先」という規則で伝票を分ける。ラベルに「山田 太郎」とあれば、伝票は「山田」宛てと「太郎」宛ての 2 枚になる。ラベルを封筒（二重引用符）に入れて渡すと、係は封筒を開けて中身をそのまま 1 枚の伝票に書く。中身が何であっても、封筒 1 つにつき伝票は 1 枚だ。</p>
       </div>
 
       <section class="body-section">
-        <h3>「無い」という答えもキャッシュされる</h3>
-        <p>新しいサブドメイン <code>new.example.com</code> を作る前に一度アクセスを試すと、作成後もしばらく引けないことがある。これは<strong>ネガティブキャッシュ</strong>、つまり「その名前は存在しない（NXDOMAIN）」という答えのキャッシュによるものだ。RFC 2308 は、この否定応答の有効期間を、ゾーンの SOA レコードの MINIMUM フィールドと SOA 自体の TTL の小さい方から取ると定めている。</p>
-        <p>レコードを作る前に名前を引くと、その「無い」という答えが一定時間リゾルバに残る。新しい名前を公開するときは、作成前に試しに引かないこと、ゾーンの SOA の値を把握しておくことで、余計な待ち時間を避けられる。</p>
+        <h3>切られた断片はワイルドカードとして読まれ、空の値は消える</h3>
+        <p>単語分割の次に<strong>ファイル名展開</strong>（グロブ。<code>*</code> <code>?</code> <code>[</code> を含む単語を、一致するファイル名の一覧に置き換える処理）が走る。対象は引用符で守られていない単語なので、<code>g="*.txt"</code> を <code>echo $g</code> と書けばカレントディレクトリの <code>.txt</code> ファイル一覧に置き換わる。一致するファイルが無ければ、既定では単語がそのまま残る。<code>shopt -s nullglob</code> を設定すると一致なしの単語は消え、<code>shopt -s failglob</code> ならエラーでコマンド自体が実行されない。</p>
+        <p>空の変数はさらに危うい。マニュアルによれば、値の無い変数を引用符なしで展開した結果は引数リストから<strong>取り除かれる</strong>。<code>x=""</code> のとき <code>[ $x = foo ]</code> は <code>[ = foo ]</code> になり、<code>unary operator expected</code> で失敗する。<code>rm -rf $DIR/*</code> で <code>DIR</code> が空なら、残るのは <code>rm -rf /*</code> だ。<code>"$x"</code> と書けば空文字列という 1 個の引数として残る。</p>
+        <p>分割の区切りは <code>IFS</code> で変えられる。<code>IFS=$'\n'</code> とすると改行だけが区切りになり、スペースを含む行を 1 単語として扱える。<code>IFS=</code>（空）にすると単語分割自体が起きなくなる。ただし <code>IFS</code> はそのシェルの以降すべての展開に効くため、関数内で <code>local IFS=...</code> のように範囲を絞らないと離れた行の挙動まで変わる。グロブだけを止めたいなら <code>set -f</code> がある。</p>
       </section>
 
       <section class="body-section">
-        <h3>TTL どおりに動かない場所がある</h3>
-        <p>TTL は持ち主の希望であり、キャッシュ側が上限や下限を被せることがある。たとえばオープンソースのフルリゾルバ Unbound は、<code>cache-max-ttl</code>（既定 86400 秒）を超える TTL を切り詰め、<code>cache-min-ttl</code>（既定 0 = 無効）を運用者が設定すると、短い TTL を持ち主の意図より長く保持する。手元で 60 秒にしても、その値どおりに守られるとは限らない。</p>
-        <p>アプリのプロセス内にもキャッシュがある。Java の <code>networkaddress.cache.ttl</code> は名前解決の成功結果を何秒キャッシュするかを決めるセキュリティプロパティで、負の値は「永久にキャッシュ」、0 はキャッシュしないことを意味する。未設定時の挙動は Java のドキュメント上「実装依存」とされており、長時間動く JVM では明示的に設定しておく方が予測しやすい。</p>
-        <p>もっとも見落とされやすいのが、張りっぱなしの接続だ。DNS で IP を引くのは TCP 接続を新しく張るときだけで、HTTP keep-alive やコネクションプールで使い回している接続は、TTL が切れても旧 IP に繋がったままになる。DB クライアントや gRPC のような長寿命の接続では、DNS をどれだけ短くしても、接続が切れて張り直されるまで旧サーバーに通い続ける。</p>
-      </section>
-
-      <section class="body-section">
-        <h3>移行は「TTL を下げる日」から始まる</h3>
-        <p>この仕組みを踏まえると、移行の手順は逆算で決まる。AWS の Route 53 のドキュメントも、使用中のレコードを変更するときはまず 300 秒程度の短い TTL にし、新しい設定が正しいと確認してから TTL を戻すよう勧めている。</p>
-        <pre class="code">; ① 移行の「旧 TTL 以上」前に TTL だけ下げる
-api.example.com.  300  IN  A  203.0.113.10
-; ② 旧 TTL ぶん待ってから向き先を変える
-api.example.com.  300  IN  A  198.51.100.20</pre>
-        <p>①で TTL を下げても、その時点で 86400 の答えを持っているリゾルバは最大 1 日それを使う。だから①から②までは古い TTL 以上の間隔を空ける。②の後は、短い TTL のぶんと、張りっぱなしの接続が切れるまでの時間だけ旧サーバーを生かしておき、アクセスログが止まったことを確かめてから停止する。安定したら TTL を元の長さに戻せば、リゾルバへの問い合わせ量とレイテンシも元に戻る。</p>
+        <h3>「1 値 1 引数」を守る 3 つの書き方</h3>
+        <p>1 つ目は単純な <code>"$f"</code>。2 つ目は引数の転送で、<code>"$@"</code> は <code>"$1" "$2" ...</code> と同じく各引数を別々の単語として保つ。<code>$@</code> や <code>$*</code> を裸で書くと各引数がさらに単語分割され、<code>"$*"</code> は全引数を <code>IFS</code> の先頭文字でつないだ 1 単語になる。ラッパースクリプトで <code>exec mycmd "$@"</code> と書くのはこのためだ。</p>
+        <p>3 つ目は、条件によってオプションを足すような「可変長のコマンド行」を組み立てる場合だ。文字列 <code>opts="-v --name my app"</code> に溜めて <code>$opts</code> で展開すると、値の中の空白まで区切りになる。配列なら要素の境界がそのまま引数の境界になる。</p>
+        <pre class="code">args=(--name "my app")
+[ -n "$VERBOSE" ] &amp;&amp; args+=(-v)
+mycmd "${args[@]}"   # --name / my app / -v の 3 引数</pre>
+        <p>例外もある。単純な代入 <code>a=$b</code> の右辺と <code>[[ ]]</code> の中では単語分割もグロブも起きないため、引用符が無くても壊れない。ただし <code>[[ $s == $pat ]]</code> の右辺は引用符の有無でパターン一致か文字列一致かが変わる。また Mac の既定シェルである zsh は、<code>SH_WORD_SPLIT</code> オプションが既定で無効なので、引用符なしの <code>$f</code> を分割しない。ターミナルで試すと平気なのに <code>#!/bin/bash</code> のスクリプトで壊れる、というずれはここから生まれる。</p>
       </section>
 
       <div class="practical">
         <div class="box-title">💼 実務でどう出会うか</div>
-        <p>サーバー移行や CDN の切り替え、ロードバランサーの作り直しのたびに、「切り替えたのに旧環境にアクセスが残る」という形で出会う。Cloudflare DNS の Auto TTL は 300 秒で、プロキシ有効のレコードはこの値に固定される。一方、他のレジストラやホスティングで作ったゾーンには 1 日単位の TTL が残っていることがある。移行計画を立てる前に、まず <code>dig</code> で今の TTL を確認するのが最初の一手だ。旧サーバーのアクセスログを見て接続元が途切れるまで止めない、という運用も合わせて決めておく。</p>
+        <p>典型は、ユーザーがアップロードしたファイル名・<code>find</code> や <code>git diff --name-only</code> の結果・CI の環境変数を受け取るシェルスクリプトだ。開発中はスペースを含む名前が出てこないので通り、本番データや Mac の「Application Support」のようなパスで初めて壊れる。GitHub Actions の Linux・macOS ランナーでは <code>run:</code> が既定で bash を使うため、<code>${{ }}</code> で埋めた値を <code>$VAR</code> で受け取る箇所は同じ問題を抱える。対策として、ShellCheck を CI に入れると引用符なしの展開が警告 <code>SC2086</code> として検出される。</p>
       </div>
 
       <div class="hands-on">
         <div class="box-title">⌨️ 手を動かす（5 分）</div>
-        <p>フルリゾルバが返す TTL が減っていくこと、権威サーバーに直接聞くと元の TTL が見えることを確かめる。</p>
-        <pre class="code"># フルリゾルバ経由で 2 回引く（2 列目が残り TTL）
-dig +noall +answer example.com @8.8.8.8
-sleep 10
-dig +noall +answer example.com @8.8.8.8
-
-# 権威サーバーに直接聞く（持ち主が設定した TTL）
-NS=$(dig +short NS example.com | head -1)
-dig +noall +answer example.com @"$NS"
-
-# 存在しない名前: AUTHORITY 欄の SOA がネガティブキャッシュの根拠
-dig +noall +authority no-such-name-12345.example.com @8.8.8.8</pre>
-        <p>1 回目と 2 回目で 2 列目の数字がおよそ 10 減っていれば、同じキャッシュから残り時間付きで答えが返っている。<code>8.8.8.8</code> は多数のサーバーで構成されているため、別のキャッシュに当たって数字が増えることもある。権威サーバーへの問い合わせでは、何度叩いても同じ元の TTL が返るはずだ。</p>
+        <p>スペース入りのファイル名を持つ変数を、引用符あり・なしで展開して <code>argv</code> の切れ方を比べる。<code>printf '[%s]\n'</code> は引数 1 個につき 1 行を角括弧付きで出すので、引数の境界がそのまま見える。Mac の既定シェルは zsh なので、比較のため <code>bash -c</code> で明示的に bash を使う。</p>
+        <pre class="code">mkdir -p /tmp/wsplit &amp;&amp; cd /tmp/wsplit
+touch "my report.txt" my report.txt &amp;&amp; ls -1
+bash -c 'f="my report.txt"; printf "[%s]\n" $f; echo ---; printf "[%s]\n" "$f"'
+bash -c 'g="*.txt"; printf "[%s]\n" $g; echo ---; printf "[%s]\n" "$g"'
+zsh -c 'f="my report.txt"; printf "[%s]\n" $f'</pre>
+        <p><code>touch</code> の行自体が単語分割の例で、引用符の無い <code>my report.txt</code> から <code>my</code> と <code>report.txt</code> の 2 ファイルが作られる。1 つ目の <code>bash</code> では <code>$f</code> が <code>[my]</code> <code>[report.txt]</code> の 2 行、<code>"$f"</code> が <code>[my report.txt]</code> の 1 行になる。2 つ目では <code>$g</code> がグロブ展開されて <code>.txt</code> で終わる 2 ファイル名が並び、<code>"$g"</code> は <code>[*.txt]</code> のまま残る。最後の zsh は引用符が無くても <code>[my report.txt]</code> の 1 行を出す。</p>
       </div>
 
       <div class="misconceptions">
         <div class="box-title">🙅 よくある誤解</div>
         <ul>
-          <li><span class="wrong">DNS の変更は時間をかけて世界中へ伝わっていく</span> — 変更を送り届ける仕組みは無い。各リゾルバのキャッシュが、変更前に配られた TTL に従って個別に期限切れになるのを待っているだけだ。</li>
-          <li><span class="wrong">書き換えと同時に TTL を 60 秒にすれば、1 分後には全員が新サーバーに来る</span> — すでにキャッシュされた答えは古い TTL のまま残る。TTL は変更の前に下げておく必要がある。</li>
-          <li><span class="wrong">TTL が切れれば、アプリは自動的に新しい IP に繋ぎ直す</span> — 既存の TCP 接続は DNS を引き直さない。コネクションプールや keep-alive の接続は、切れて張り直されるまで旧 IP を使う。</li>
+          <li><span class="wrong">変数に入れた時点で値は 1 つのまとまりになっている</span> — 代入時には 1 つの値でも、引用符なしで展開するたびに <code>IFS</code> で切り直され、グロブ展開もされる。まとまりを保つのは展開する側の <code>"..."</code> だ。</li>
+          <li><span class="wrong"><code>"$@"</code> と <code>"$*"</code> はどちらも「全引数」なので同じ</span> — <code>"$@"</code> は引数ごとに別の単語、<code>"$*"</code> は全引数を 1 つにつないだ単語になる。引数を別コマンドへ転送するのは <code>"$@"</code> だ。</li>
+          <li><span class="wrong">ターミナルで試して壊れなかったからスクリプトでも安全</span> — Mac の対話シェルが zsh なら、既定で単語分割が起きない。bash で動くスクリプトは bash で試す必要がある。</li>
         </ul>
       </div>
 
       <div class="glossary">
         <div class="box-title">📖 用語ミニ辞典</div>
         <dl>
-          <dt>権威 DNS サーバー</dt><dd>そのドメインのレコードの正本を持ち、最終的な答えを返すサーバー。Route 53 や Cloudflare DNS など。</dd>
-          <dt>フルリゾルバ</dt><dd>利用者に代わって権威サーバーへ問い合わせ、答えをキャッシュして返すサーバー。ISP の DNS や 1.1.1.1 など。</dd>
-          <dt>スタブリゾルバ</dt><dd>OS やアプリ内で問い合わせをフルリゾルバへ投げるだけの部品。</dd>
-          <dt>TTL</dt><dd>レコードをキャッシュしてよい秒数。持ち主が権威サーバーに設定し、キャッシュ側はそこから減らしながら保持する。</dd>
-          <dt>ネガティブキャッシュ</dt><dd>「その名前は存在しない」という否定応答のキャッシュ。期間は SOA の値から決まる。</dd>
+          <dt>argv</dt><dd>プログラムが起動時に受け取る引数の配列。1 要素が 1 つの引数になる。</dd>
+          <dt>単語分割</dt><dd>引用符の外で起きた展開の結果を、IFS の文字でさらに複数の単語に切る bash の処理。</dd>
+          <dt>IFS</dt><dd>単語分割の区切り文字を持つシェル変数。未設定時はスペース・タブ・改行として振る舞う。</dd>
+          <dt>ファイル名展開（グロブ）</dt><dd>* ? [ を含む引用符なしの単語を、一致するファイル名の一覧に置き換える処理。</dd>
+          <dt>"$@"</dt><dd>位置引数を "$1" "$2" ... と別々の単語のまま展開する特殊パラメータ。</dd>
         </dl>
       </div>
 
       <div class="further-reading">
         <div class="box-title">🔗 もっと深く</div>
         <ul>
-          <li><a href="https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resource-record-sets-values-basic.html">Values specific for simple records (Amazon Route 53)</a> — TTL を長くした場合の利点と、変更前に短くする運用の勧めが公式に書かれている。</li>
-          <li><a href="https://developers.cloudflare.com/dns/manage-dns-records/reference/ttl/">Time to Live (TTL) (Cloudflare DNS docs)</a> — Auto TTL の値と、プロキシ有無で TTL の扱いが変わる点を確認できる。</li>
-          <li><a href="https://www.rfc-editor.org/rfc/rfc2308">RFC 2308: Negative Caching of DNS Queries</a> — 「無い」という答えのキャッシュ期間が SOA からどう決まるかの一次資料。</li>
-          <li><a href="https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound.conf.html">unbound.conf(5)</a> — <code>cache-max-ttl</code> / <code>cache-min-ttl</code> など、リゾルバ側が TTL に被せる上限・下限の実例。</li>
+          <li><a href="https://www.gnu.org/software/bash/manual/html_node/Word-Splitting.html">Bash Reference Manual: Word Splitting</a> — IFS の空白と非空白文字の扱い、空引数が消える条件の一次情報。</li>
+          <li><a href="https://www.gnu.org/software/bash/manual/html_node/Shell-Expansions.html">Bash Reference Manual: Shell Expansions</a> — 展開の順序と、単語数を増やしうる展開の一覧。</li>
+          <li><a href="https://www.shellcheck.net/wiki/SC2086">ShellCheck SC2086</a> — 引用符なし展開の警告と、意図的に分割したい時は配列を使う代替案。</li>
+          <li><a href="https://mywiki.wooledge.org/Quotes">Greg's Wiki: Quotes</a> — 代入や [[ ]] で引用符が不要な理由など、引用の例外を整理した解説。</li>
         </ul>
       </div>
     </article>
@@ -156,6 +144,11 @@ dig +noall +authority no-such-name-12345.example.com @8.8.8.8</pre>
     <!-- recent:start -->
     <section class="section recent-articles">
       <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-12-13.html">DNS の向き先を変えたのに、なぜ一部のユーザーは旧サーバーに繋がり続けるのか？</a></h3>
+        <div class="summary">DNS の変更は世界へ伝わるのではなく、各リゾルバのキャッシュが TTL 切れで消えるのを待つだけだ。TTL を前もって下げる理由と、TTL どおりに動かないキャッシュや接続を解説する。</div>
+        <div class="meta"><span class="tag tag-network">Network</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-13</span></div>
+      </div>
       <div class="card">
         <h3><a href="archive/2026-12-12.html">ノードを 1 台メンテに出しただけなのに、なぜ Pod が 2 つとも同時に消えるのか？</a></h3>
         <div class="summary">kubectl drain はノードの Pod をまとめて追い出すため、同じノードに偏ったレプリカは同時に消える。PodDisruptionBudget が Eviction API を 429 で断らせる仕組みと、drain を永久に止めてしまう設定の落とし穴を解説する。</div>
@@ -170,11 +163,6 @@ dig +noall +authority no-such-name-12345.example.com @8.8.8.8</pre>
         <h3><a href="archive/2026-12-10.html">CSP を 1 行足しただけなのに、なぜ自分で書いた script タグまで動かなくなるのか？</a></h3>
         <div class="summary">CSP の script-src は正規のインライン script と注入された script を区別できないため全部止める。応答ごとの nonce や hash で自分の script にだけ印を付けて通す仕組みと、strict CSP・Report-Only での段階導入を解説する。</div>
         <div class="meta"><span class="tag tag-security">Security</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-10</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-12-09.html">reset --hard で消したはずなのに、なぜ git のコミットは reflog から戻せるのか？</a></h3>
-        <div class="summary">reset --hard が動かすのはブランチの名札だけで、コミット本体は残る。名札の移動記録 reflog から旧位置を拾えば戻せるが、ローカル専用で期限があり、未コミットの変更は対象外。</div>
-        <div class="meta"><span class="tag tag-dev">Dev</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-09</span></div>
       </div>
       <div class="recent-more"><a href="archive/">アーカイブですべて見る →</a></div>
     </section>
