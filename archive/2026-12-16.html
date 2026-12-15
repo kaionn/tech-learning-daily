@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — 同じ map を 2 回 range しただけなのに、なぜ Go は毎回違う順番でキーを返すのか？</title>
+  <meta name="description" content="ハッシュテーブルはキーをハッシュ値の位置に置くため挿入順を覚えておらず、Go はその順序にコードが依存しないよう走査順をわざと予測不能にしている。Python・Ruby・JS との違いと、順序を固定する書き方を解説する。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — 同じ map を 2 回 range しただけなのに、なぜ Go は毎回違う順番でキーを返すのか？">
+  <meta property="og:description" content="ハッシュテーブルはキーをハッシュ値の位置に置くため挿入順を覚えておらず、Go はその順序にコードが依存しないよう走査順をわざと予測不能にしている。Python・Ruby・JS との違いと、順序を固定する書き方を解説する。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-16.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-16 (Wed) — 第 151 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-lang">Lang</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">同じ map を 2 回 range しただけなのに、なぜ Go は毎回違う順番でキーを返すのか？</h2>
+      <p class="lead">設定値を <code>map[string]string</code> に詰めて、<code>for k, v := range m</code> で 1 行ずつ書き出すテストを書いた。手元で通ったテストが CI で落ち、ログを見ると中身は同じで行の順番だけが入れ替わっている。Ruby の Hash や Python の dict なら入れた順に出てくるのに、Go の map はなぜ実行するたびに順番が変わるのだろうか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>ハッシュテーブルはキーを「ハッシュ値で決まる位置」に置く。素朴に走査すると出てくるのは配置の順で、挿入順はどこにも記録されていない。</li>
+          <li>Go 1 は map の走査順を「同じループを繰り返しても予測できない」と定め、順序に依存したコードが早い段階で壊れるようにした。</li>
+          <li>順序が要るならキーを取り出して並べ替える（<code>slices.Sorted(maps.Keys(m))</code>）。Python・Ruby は挿入順を別に記録しているから順序が保たれる。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>ハッシュテーブルは「置き場所」をキーから計算する</h3>
+        <p>Go の map も Python の dict も Ruby の Hash も、中身は<strong>ハッシュテーブル</strong>（キーから計算した数値で格納位置を決め、検索を一発の位置計算で済ませるデータ構造）だ。キーはまず<strong>ハッシュ関数</strong>（任意の値を固定長の整数に写す関数）にかけられ、その整数をもとに内部配列のどの区画に置くかが決まる。<code>"apple"</code> を探すときも同じ計算をすれば置き場所が分かるので、要素が何万個あっても先頭から順に比べる必要がない。</p>
+        <p>この設計では、要素の物理的な並びはハッシュ値で決まり、入れた順番とは関係がない。しかも要素が増えて配列を大きくするときは、全要素の置き場所が計算し直される。だから「テーブルの配列を先頭から読む」という素朴な走査は、挿入順でもキーの辞書順でもない、ハッシュ値と配列サイズの都合で決まった順番を返す。</p>
+        <pre class="diagram">挿入順: cherry → apple → banana
+
+hash(キー) で置き場所が決まる
+┌────────┬────────┬────────┬────────┐
+│ 区画 0 │ 区画 1 │ 区画 2 │ 区画 3 │
+├────────┼────────┼────────┼────────┤
+│ banana │        │ cherry │ apple  │
+└────────┴────────┴────────┴────────┘
+  素朴な走査: banana → cherry → apple
+  （挿入順の情報はどこにも無い）
+
+Go の range: 出発点を毎回ずらす
+  1 回目: 区画 2 から → cherry, apple, banana
+  2 回目: 区画 3 から → apple, banana, cherry</pre>
+        <p>Go 1.24 からは map の実装が <strong>Swiss Table</strong>（8 スロットを 1 グループにまとめ、各スロットのハッシュ下位 7 ビットを制御ワードに並べて一度に比較する方式）に置き換わった。それでも「置き場所がハッシュ値で決まり、挿入順を持たない」という性質は変わらない。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>Go は「たまたまの順番」をわざと壊している</h3>
+        <p>配置の順で返すだけなら、同じ map を 2 回 range すれば同じ順番になりそうに思える。しかし Go はそれも保証しない。Go 1 のリリースノートによれば、以前の仕様は走査順を定めておらず、実際の順番はハードウェアによって違った。その結果「ある機械では常に通るが別の機械では落ちる」テストが生まれていた。</p>
+        <p>そこで Go 1 は、<code>for range</code> で map を走査する順番を「同じループを同じ map に対して複数回実行しても予測できない」と定義した。リリースノートはその狙いを、順序に依存したコードが問題になるずっと前に壊れて直されるようにするため、と説明している。ランタイムは range を始めるたびに乱数で走査の出発点を変える。手元で毎回同じ順に見えて安心する、という状態をそもそも作らせない設計だ。</p>
+        <p>もう一つの理由は実装の自由度だ。順序を約束しなければ、将来ハッシュ関数やテーブル構造を入れ替えても互換性を壊さない。実際に Go 1.24 で map の内部を Swiss Table に丸ごと差し替えられたのは、利用者のコードが内部の並びに依存していない前提があったからだ。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>コインロッカーに荷物を預けるとき、番号は荷物の名前から機械的に決まるとする。受け取りは番号に直行できて速いが、ロッカーの列を端から見て回っても、預けた順番は分からない。Go の係員は見回りのたびに出発するロッカーをサイコロで決める。毎回同じ順に回ると、利用者が「端から回れば預けた順だ」と勘違いして運用に組み込むからだ。Python や Ruby の係員は、ロッカーとは別に「預かり台帳」を付けていて、台帳の順に読み上げる。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>Python・Ruby・JS は順序を「別に記録」している</h3>
+        <p>Python の dict は 3.7 で「挿入順を保つ」ことが言語仕様の一部と宣言された。Ruby の Hash もドキュメントの Entry Order 節で、新しいキーは順序の末尾に加わり、既存キーの値を上書きしても順序は変わらないと定めている。これらはハッシュの位置表とは別に、挿入順の並びを持つことで実現している。位置計算による高速な検索はそのままに、走査だけ台帳の順に行う構造だ。</p>
+        <p>ただし Python でも、順序を約束しているのは dict だけだ。<code>set</code> は挿入順を記録しないので、配置の順がそのまま出る。さらに Python は <code>str</code> と <code>bytes</code> のハッシュ値をプロセスごとの乱数で変える（<strong>ハッシュランダム化</strong>）。同じ <code>{"apple", "banana"}</code> を表示しても、実行のたびに順番が変わりうる。環境変数 <code>PYTHONHASHSEED</code> に整数を設定すると種が固定され、<code>0</code> ならランダム化そのものが無効になる。</p>
+        <p>ハッシュ値をわざと乱数で変える理由は攻撃対策だ。ハッシュ関数が固定だと、攻撃者は同じ置き場所に衝突するキーを大量に作れる。衝突したキー同士は順番に比べるしかないため、1 回の検索が要素数に比例して遅くなり、テーブル構築全体では要素数の 2 乗の時間がかかる。2011 年の oCERT のアドバイザリは、衝突するパラメータ名を詰めた POST リクエスト 1 本で Web サーバーの CPU を使い切れることを報告し、Java・PHP・Python・Ruby などが影響を受けた。</p>
+        <p>JavaScript のオブジェクトはまた別の規則を持つ。<code>Object.keys</code> は整数とみなせるキーを数値の昇順で先に返し、残りの文字列キーを挿入順で返す。<code>{ 100: "a", 2: "b", 7: "c" }</code> のキーは <code>['2', '7', '100']</code> になる。挿入順が欲しいなら、キーの種類によらず挿入順を保つ <code>Map</code> を使う。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>順番が要るときの書き方</h3>
+        <p>Go で決まった順番が必要なら、キーを取り出して並べ替え、その順に map を引く。Go 1.23 で追加された <code>maps.Keys</code> はキーを返すイテレータで、これも順序は不定だ。<code>slices.Sorted</code> に渡すと並べ替え済みのスライスになる。</p>
+        <pre class="code">keys := slices.Sorted(maps.Keys(m))
+for _, k := range keys {
+    fmt.Println(k, m[k])
+}</pre>
+        <p>「挿入順」が必要な場合は、map と並行してキーのスライスを持つ。map は検索用、スライスは順序用と役割を分ける形で、Python や Ruby が内部でやっていることを自分で書くことになる。</p>
+        <p>標準ライブラリの出力にも、すでに並べ替えを済ませているものがある。<code>fmt</code> は Go 1.12 から map をキーでソートして表示するため、<code>fmt.Println(m)</code> の結果は実行ごとに変わらない。この安定した表示を見て「map は順番を保つ」と誤解しやすいが、<code>range</code> の順番とは無関係だ。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>典型は、map を range して文字列を組み立てる処理だ。CSV の列・ログの行・署名用の正規化文字列・キャッシュキーを map の走査順で作ると、同じ入力から毎回違う結果が出る。署名やキャッシュキーなら検証失敗やキャッシュミスとして表に出る。テストではスナップショット比較や <code>==</code> による文字列比較が不安定になる。Rails から Go に移った直後に踏みやすく、コードレビューでは「map を range した結果を順序付きの出力に使っていないか」を見るとよい。JS では、ID を数字の文字列キーにしたオブジェクトで並び順が勝手に昇順に変わる。そうしたキーの並び順を保ちたい場合は <code>Map</code> か配列に切り替える。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>Python の <code>set</code> と <code>dict</code> を別プロセスで 3 回ずつ表示し、ハッシュランダム化が順番に与える影響を確かめる。続けて <code>PYTHONHASHSEED</code> で種を固定する。最後に Node で JS のキー順の規則を見る。</p>
+        <pre class="code">for i in 1 2 3; do python3 -c 'print({"apple","banana","cherry","date"})'; done
+for i in 1 2 3; do python3 -c 'print({"cherry":1,"apple":2,"banana":3})'; done
+for i in 1 2 3; do PYTHONHASHSEED=0 python3 -c 'print({"apple","banana","cherry","date"})'; done
+node -e 'console.log(Object.keys({b:1, 10:1, a:1, 2:1}))'
+node -e 'console.log([...new Map([["b",1],["10",1],["a",1],["2",1]]).keys()])'</pre>
+        <p>1 行目の <code>set</code> は実行ごとに順番が変わることが多い（偶然同じになることもある）。2 行目の <code>dict</code> は毎回 <code>cherry, apple, banana</code> の挿入順で出る。3 行目は種を固定したので 3 回とも同じ順番になる。Node のオブジェクトは <code>['2', '10', 'b', 'a']</code> と数字キーが昇順で先頭に来て、<code>Map</code> は <code>['b', '10', 'a', '2']</code> と挿入順を保つ。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">Go の map は一度作れば毎回同じ順番で回る</span> — Go 1 から走査順は同じ map・同じループでも予測不能と定義されている。<code>fmt.Println(m)</code> が安定して見えるのは、<code>fmt</code> がキーをソートして表示しているからだ。</li>
+          <li><span class="wrong">Python 3 ではハッシュを使う入れ物は全部挿入順になる</span> — 挿入順が言語仕様で約束されているのは <code>dict</code> だ。<code>set</code> の表示順はハッシュ値に左右され、文字列ならプロセスごとに変わりうる。</li>
+          <li><span class="wrong">JS のオブジェクトはキーを入れた順に返す</span> — 整数とみなせるキーは昇順で先に並ぶ。挿入順を保証したいなら <code>Map</code> を使う。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>ハッシュテーブル</dt><dd>キーから計算した数値で格納位置を決め、検索を位置計算で済ませるデータ構造。</dd>
+          <dt>ハッシュ関数</dt><dd>任意の値を固定長の整数に写す関数。同じ入力には同じ値を返す。</dd>
+          <dt>ハッシュ衝突</dt><dd>異なるキーが同じ置き場所に割り当てられること。衝突が多いと検索が遅くなる。</dd>
+          <dt>ハッシュランダム化</dt><dd>ハッシュ値の計算に起動ごとの乱数を混ぜ、衝突するキーを外部から作れなくする対策。</dd>
+          <dt>Swiss Table</dt><dd>8 スロットのグループと制御ワードで候補を一度に絞るハッシュテーブル方式。Go 1.24 の map が採用。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://go.dev/doc/go1#iteration">Go 1 Release Notes — Iterating in maps</a> — 走査順を予測不能と定めた理由が、当時のテストの壊れ方とともに書かれている。</li>
+          <li><a href="https://go.dev/blog/swisstable">Faster Go maps with Swiss Tables</a> — Go 1.24 の map 内部構造を図付きで解説した公式ブログ。走査中の拡張の扱いも載っている。</li>
+          <li><a href="https://docs.python.org/3/using/cmdline.html#envvar-PYTHONHASHSEED">Python: PYTHONHASHSEED</a> — ハッシュランダム化の既定値、種の範囲、0 で無効化する挙動の一次情報。</li>
+          <li><a href="https://ocert.org/advisories/ocert-2011-003.html">oCERT-2011-003: multiple implementations denial-of-service via hash algorithm collision</a> — ハッシュ衝突による DoS の影響範囲と、各言語の修正版の一覧。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>

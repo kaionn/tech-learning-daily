@@ -6,6 +6,7 @@
 
 ## 消化済み
 
+- 2026-12-16 Go の map の走査順が毎回変わる理由（ハッシュテーブルはハッシュ値で置き場所を決め挿入順を持たないこと、Go 1 が走査順を予測不能と定義した理由と range ごとの出発点のずらし、Go 1.24 の Swiss Table、Python 3.7 で仕様化された dict の挿入順と set との違い、str・bytes のハッシュランダム化と PYTHONHASHSEED、oCERT-2011-003 のハッシュ衝突 DoS、Ruby Hash の Entry Order、JS の整数キー昇順と Map、slices.Sorted(maps.Keys(m))、fmt の map ソート表示、python3 と node で順序を確かめる実験）（自動選定）
 - 2026-12-14 引用符なしの $変数でスペース入りファイル名が複数の引数に化ける理由（argv は文字列の配列であること、Bash の展開順序と単語分割・ファイル名展開・引用符除去、IFS 既定のスペース・タブ・改行、空変数の引数消失と [ $x = foo ] の unary operator expected、nullglob / failglob / set -f / IFS の変更、"$@" と "$*" の違い、配列でのコマンド行組み立て、代入と [[ ]] の例外、zsh の SH_WORD_SPLIT 既定無効、ShellCheck SC2086、bash -c と printf で argv の切れ方を確かめる実験）（自動選定）
 - 2026-12-13 DNS レコードを書き換えても旧サーバーにアクセスが残る理由（スタブ・フルリゾルバ・権威サーバーとキャッシュの位置、TTL は残り秒数のカウントダウンで変更を押し広げる仕組みは無いこと、変更前に配られた TTL が待ち時間の上限になること、RFC 2308 のネガティブキャッシュと SOA、Unbound の cache-max-ttl / cache-min-ttl、Java の networkaddress.cache.ttl、keep-alive・コネクションプールは DNS を引き直さないこと、Route 53 の推奨どおり先に TTL を 300 秒へ下げる移行手順、dig で TTL の減少を確かめる実験）（自動選定）
 - 2026-12-12 ノードを drain しただけで同じノードに偏ったレプリカが同時に消える理由（kubectl drain の cordon と Eviction API、既定の topology spread が maxSkew 3・ScheduleAnyway で偏りを禁止しないこと、PodDisruptionBudget の minAvailable / maxUnavailable と割合の切り上げ、429 と 5 秒ごとの再試行、delete・ノード障害・ローリング更新は素通りすること、レプリカ 1 と minAvailable 1 で drain が無期限に止まること・--timeout 既定 0、unhealthyPodEvictionPolicy AlwaysAllow、kind で 2 Pod を同じノードに寄せて drain する実験）（自動選定）

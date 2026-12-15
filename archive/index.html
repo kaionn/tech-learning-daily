@@ -38,9 +38,9 @@
         <span class="row-label">カテゴリ</span>
         <button class="chip on" data-cat="">すべて</button>
         <button class="chip" data-cat="container">Container <span class="chip-count">23</span></button>
+        <button class="chip" data-cat="lang">Lang <span class="chip-count">20</span></button>
         <button class="chip" data-cat="network">Network <span class="chip-count">20</span></button>
         <button class="chip" data-cat="db">DB <span class="chip-count">19</span></button>
-        <button class="chip" data-cat="lang">Lang <span class="chip-count">19</span></button>
         <button class="chip" data-cat="security">Security <span class="chip-count">12</span></button>
         <button class="chip" data-cat="arch">Arch <span class="chip-count">10</span></button>
         <button class="chip" data-cat="dev">Dev <span class="chip-count">10</span></button>
@@ -63,6 +63,13 @@
 
     <section class="section month" data-month="2026-12">
       <div class="section-title">2026 年 12 月 <span class="count"></span></div>
+      <div class="card" data-cat="lang" data-diff="基礎"
+           data-search="同じ map を 2 回 range しただけなのに、なぜ go は毎回違う順番でキーを返すのか？ ハッシュテーブルは挿入順を記録せず、go 1 は map の走査順をわざと予測不能にした。python・ruby・js の順序規則との違いと、順番が要るときの書き方を解説する。" data-terms="ハッシュテーブル / ハッシュ関数 / ハッシュ衝突 / ハッシュランダム化 / Swiss Table">
+        <h3><a href="2026-12-16.html">同じ map を 2 回 range しただけなのに、なぜ Go は毎回違う順番でキーを返すのか？</a></h3>
+        <div class="summary">ハッシュテーブルは挿入順を記録せず、Go 1 は map の走査順をわざと予測不能にした。Python・Ruby・JS の順序規則との違いと、順番が要るときの書き方を解説する。</div>
+        <div class="term-hit"></div>
+        <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-16</span></div>
+      </div>
       <div class="card" data-cat="dev" data-diff="基礎"
            data-search="ファイル名にスペースが 1 つあっただけなのに、なぜシェルスクリプトは存在しないファイルを消そうとするのか？ 引用符なしの $f は展開後に ifs で単語分割されグロブ展開もされるため、スペース入りの値が複数の引数に化ける。&quot;$f&quot;・&quot;$@&quot;・配列で 1 値 1 引数を保つ書き方を解説する。" data-terms="argv / 単語分割 / IFS / ファイル名展開（グロブ） / &quot;$@&quot;">
         <h3><a href="2026-12-14.html">ファイル名にスペースが 1 つあっただけなのに、なぜシェルスクリプトは存在しないファイルを消そうとするのか？</a></h3>
