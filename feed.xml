@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-16T00:32:50+09:00</updated>
+  <updated>2026-12-16T18:35:16+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>家中の端末が同じ IP を名乗っているのに、なぜ返事は正しい端末に届くのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-16-2.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-16-2.html</id>
+    <updated>2026-12-16T18:35:16+09:00</updated>
+    <summary>ルーターは送信元のアドレスとポートを書き換えて変換表に記録し、返事を元の端末へ戻す。表は行きの通信でしか作られず無通信で消えるため、外から繋がらず、AWS NAT ゲートウェイでは 350 秒放置した接続がリセットされる。</summary>
+  </entry>
   <entry>
     <title>同じ map を 2 回 range しただけなのに、なぜ Go は毎回違う順番でキーを返すのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-16.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-12-04.html</id>
     <updated>2026-12-04T06:05:45+09:00</updated>
     <summary>構造化出力はスキーマを文法に変換し、毎トークン許可外の確率を 0 にして形を守らせる。モデル自体は変わらず値の正しさは保証されない。max_tokens 切れと拒否では壊れるので stop_reason を見てからパースする。</summary>
-  </entry>
-  <entry>
-    <title>set -e と書いたのに、なぜシェルスクリプトはエラーの後も走り続けるのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-03.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-12-03.html</id>
-    <updated>2026-12-03T01:56:23+09:00</updated>
-    <summary>Bash の set -e は結果を条件として使っていない位置の失敗でしか止まらず、if・&amp;&amp;・パイプの途中・コマンド置換・local v=$(...) の失敗は素通りする。pipefail と inherit_errexit で穴を減らし、重要な所は || exit で止める。</summary>
   </entry>
 </feed>

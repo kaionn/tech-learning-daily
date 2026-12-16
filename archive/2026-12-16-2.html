@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — 家中の端末が同じ IP を名乗っているのに、なぜ返事は正しい端末に届くのか？</title>
+  <meta name="description" content="ルーターの NAT は送信元のアドレスとポートを書き換え、変換表で返事を元の端末へ戻す。表は行きのパケットでしか作られず、無通信が続くと消える。外から繋がらない理由と、AWS NAT ゲートウェイの 350 秒切断を解説する。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — 家中の端末が同じ IP を名乗っているのに、なぜ返事は正しい端末に届くのか？">
+  <meta property="og:description" content="ルーターの NAT は送信元のアドレスとポートを書き換え、変換表で返事を元の端末へ戻す。表は行きのパケットでしか作られず、無通信が続くと消える。外から繋がらない理由と、AWS NAT ゲートウェイの 350 秒切断を解説する。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-16-2.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-16 (Wed) — 第 152 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-network">Network</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">家中の端末が同じ IP を名乗っているのに、なぜ返事は正しい端末に届くのか？</h2>
+      <p class="lead">取引先に「接続元 IP を許可リストに登録したいので教えてほしい」と頼まれ、自宅の Mac で「IP 確認」のサイトを開いた。表示された IP は、同じ Wi-Fi に繋いだスマホで開いても同じだった。家の中の全端末が同じアドレスを名乗っているのに、Web サーバーからの返事はなぜ取り違えられずに、リクエストした端末へ届くのだろうか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>家の端末が持つのはインターネットで通用しないプライベートアドレスで、ルーターが送信元のアドレスとポート番号を自分のものに書き換えて外へ出している（NAPT）。</li>
+          <li>書き換えのたびにルーターは「外側のポート ⇔ 内側の端末」の変換表を作り、返事は宛先ポートで表を引いて元の端末へ戻す。表に無いポート宛ての通信は行き先が分からず捨てられる。</li>
+          <li>変換表の行は無通信が続くと消える。AWS の NAT ゲートウェイは 350 秒で消すため、長く放置したプール内の接続は次に使った瞬間リセットされる。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>家の中のアドレスは外では通用しない</h3>
+        <p>IPv4 のアドレスは 32 ビットなので、全部で約 43 億個しかない。世界中の PC・スマホ・サーバーに 1 つずつ配るには足りないため、組織や家庭の中だけで使う<strong>プライベートアドレス</strong>（RFC 1918 が定めた、インターネット上には現れない前提のアドレス帯。<code>10.0.0.0/8</code>・<code>172.16.0.0/12</code>・<code>192.168.0.0/16</code>）が用意されている。家の Wi-Fi で配られる <code>192.168.1.10</code> のようなアドレスがこれだ。</p>
+        <p>プライベートアドレスは隣の家でも、向かいのオフィスでも同時に使われている。だから <code>192.168.1.10</code> を送信元として書いたパケットがそのままインターネットに出ていくと、Web サーバーは返事をどこへ送ればよいか決められない。家庭用ルーターや AWS の NAT ゲートウェイは、この問題を「外へ出る瞬間に送信元を書き換える」ことで解決している。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>ルーターは送信元を書き換えて台帳に付ける</h3>
+        <p><strong>NAT</strong>（Network Address Translation、パケットのアドレスを書き換えて別のネットワークとの境界を越えさせる仕組み）のうち、家庭やクラウドで使われているのはポート番号まで書き換える <strong>NAPT</strong> だ。端末が Web サーバーへパケットを送ると、ルーターは送信元の <code>192.168.1.10:51000</code> を、自分が持つ唯一のグローバルアドレスと空いているポート、たとえば <code>203.0.113.5:40001</code> に書き換える。そして「外側の 40001 番は内側の <code>192.168.1.10:51000</code>」という行を<strong>変換表</strong>（マッピングとも呼ぶ、書き換えの対応関係を覚えておく表）に追加する。</p>
+        <pre class="diagram"> 家の中           ルーター
+┌──────────────┐  ┌──────────────┐
+│PC            │  │外側の IP は  │
+│192.168.1.10  ├─▶│203.0.113.5   ├─▶ Web
+│ :51000       │  │だけ          │
+├──────────────┤  │              │
+│スマホ        │  │              │
+│192.168.1.20  ├─▶│              ├─▶ Web
+│ :51000       │  │              │
+└──────────────┘  └──────────────┘
+
+変換表（行きのパケットが作る）
+┌────────────────────┬─────────────┐
+│ 内側               │ 外側        │
+├────────────────────┼─────────────┤
+│ 192.168.1.10:51000 │ :40001      │
+│ 192.168.1.20:51000 │ :40002      │
+└────────────────────┴─────────────┘
+
+返事: 宛先 203.0.113.5:40002
+  ▶ 表を引く ▶ 192.168.1.20:51000 へ
+  （表に無いポート宛ては捨てる）</pre>
+        <p>返事のパケットは宛先が <code>203.0.113.5:40002</code> になって戻ってくる。ルーターは宛先ポートで変換表を引き、宛先を <code>192.168.1.20:51000</code> に書き戻して家の中へ流す。PC とスマホがたまたま同じ送信元ポート 51000 を使っていても、外側のポートを別々に割り当てるので取り違えは起きない。全端末が同じ IP を名乗れるのは、端末の区別をアドレスではなくポート番号に任せているからだ。</p>
+        <p>区別の手段がポートなので、外側のポート数が同時接続数の上限になる。AWS の NAT ゲートウェイは、1 つの IPv4 アドレスあたり、同じ宛先（宛先 IP・宛先ポート・プロトコルの組）への同時接続を 55,000 までとしている。1 つの外部 API へ大量に接続を張るバッチがこの上限に当たった場合、NAT ゲートウェイに IP アドレスを追加すれば上限が広がる。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>会社の郵便室だ。社員が社外へ手紙を出すとき、郵便室は差出人欄を会社の住所と「整理番号 40002」に書き換え、台帳に「40002 番は 3 階の経理の机」と書いておく。返信が整理番号 40002 宛てで届けば、台帳を引いて経理の机へ配る。整理番号の付いていない飛び込みの手紙は、台帳のどの行にも当たらないので配る先が分からない。しばらく手紙の往復がない整理番号は、台帳が溢れないよう消していく。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>外から話しかけられないのは「行」が無いから</h3>
+        <p>変換表の行は、内側から外へ出ていくパケットが通ったときにしか作られない。外から <code>203.0.113.5:8080</code> 宛てのパケットが突然届いても、8080 番に対応する行が無ければルーターは誰に渡せばよいか分からず捨てる。自宅の PC で立てた開発サーバーにスマホのモバイル回線から繋がらないのも、AWS のプライベートサブネットのインスタンスに NAT ゲートウェイ経由で外から入れないのも、同じ理由だ。外から入れたいなら、ルーターに「8080 番は常に <code>192.168.1.10</code> へ」という固定の行を足す<strong>ポート転送</strong>を設定する。</p>
+        <p>外から入れないのだから NAT はファイアウォールの代わりになる、と思える。しかし UDP の NAT の振る舞いを定めた RFC 4787 は、どの外側アドレスとポートを割り当てるか（マッピング）と、届いたパケットを通すか（フィルタリング）を別の性質として扱い、何が通り抜けられるかを決めるのはフィルタリングの側だと述べている。フィルタリングの厳しさは機器によって違い、ポート転送を 1 行足せばその行宛ては素通しになる。遮断は表の作り方の副作用であって、通してよい通信を選ぶ仕組みではない。</p>
+        <p>家庭のルーターの外側にさらに NAT がある場合もある。通信事業者が複数の契約者で 1 つのグローバルアドレスを共有する <strong>CGNAT</strong>（Carrier-Grade NAT）だ。RFC 6598 は事業者の NAT と家庭のルーターの間で使うアドレス帯として <code>100.64.0.0/10</code> を予約している。ルーターの管理画面で外側（WAN 側）のアドレスがこの帯に入っていれば、自分のルーターでポート転送を設定しても、事業者側の NAT で外からの通信が止まる。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>無通信が続くと行は消え、接続は黙って死ぬ</h3>
+        <p>変換表は放っておくと溢れるため、使われなくなった行を<strong>アイドルタイムアウト</strong>（最後の通信からこの時間が経ったら行を削除する、という期限）で消す。TCP の NAT の振る舞いを定めた RFC 5382 は、確立済み接続のアイドルタイムアウトを 2 時間 4 分未満にしてはならないとし、UDP については RFC 4787 が 2 分未満禁止・既定値 5 分以上を推奨としている。ところが AWS の NAT ゲートウェイは、350 秒以上無通信の接続をタイムアウトさせる。消えた接続の続きを内側の端末が送ると、NAT ゲートウェイは FIN ではなく RST を返す。アプリから見ると、昨日まで動いていた接続が次に使った瞬間に <code>ECONNRESET</code> で落ちる。</p>
+        <p>対策は「350 秒より短い間隔で何かを流す」か「350 秒より長く放置した接続を使わない」のどちらかだ。前者の手段が <strong>TCP keepalive</strong>（無通信の接続に OS が空のパケットを送って生存確認する機能）だが、Linux の既定値では最初の確認まで 2 時間待つ。keepalive を有効にしただけでは、350 秒で消える行を守れない。</p>
+        <pre class="code"># /etc/sysctl.d/99-keepalive.conf
+# 無通信 300 秒で最初の keepalive を送る
+net.ipv4.tcp_keepalive_time = 300</pre>
+        <p>この値は、アプリやドライバがソケットの keepalive を有効にした接続にだけ効く。有効にしていない接続には何も起きないので、接続プール側の「アイドル接続を破棄するまでの時間」を 350 秒より短くする方が確実な場面も多い。どちらも設定しないと、トラフィックの少ない深夜明けの最初のリクエストだけが失敗する、という再現しにくい障害になる。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>プライベートサブネットで動く ECS タスクや Lambda が外部 API を叩くと、相手から見える送信元は全部 NAT ゲートウェイの Elastic IP になる。取引先の IP 許可リストに登録するのはこのアドレスで、相手が IP 単位でレート制限していれば、全タスクの合計がその制限に数えられる。夜間に誰も使わない管理画面で、朝一番の外部 API 呼び出しだけが <code>ECONNRESET</code> で失敗するなら、350 秒のアイドルタイムアウトで消えた接続をプールが再利用した可能性を疑う。CloudWatch の NAT ゲートウェイのメトリクス <code>IdleTimeoutCount</code> を見ると、アイドル状態になった接続が増えていないかを監視できる。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>Mac が知っている自分のアドレスと、外の Web サーバーから見えた送信元アドレスを並べ、NAT が書き換えていることを確かめる。最後に、自分が張っている TCP 接続の送信元ポートを見る。</p>
+        <pre class="code">ipconfig getifaddr en0
+route -n get default | grep gateway
+curl -s https://api.ipify.org; echo
+lsof -iTCP -sTCP:ESTABLISHED -n -P | head -5</pre>
+        <p>1 行目は <code>192.168.x.x</code> などのプライベートアドレス（有線接続なら <code>en0</code> 以外のことがある）、2 行目は家のルーターのアドレスになる。3 行目は外から見えた送信元で、1 行目とは別のグローバルアドレスが出るはずだ。同じ Wi-Fi のスマホのブラウザで <code>https://api.ipify.org</code> を開くと、3 行目と同じアドレスが出る。4 行目の各行は <code>192.168.x.x:ポート-&gt;相手:443</code> の形で、ここに出る送信元ポートは、外の相手からは別のポート番号に見えていることが多い。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">NAT の内側にいればファイアウォールは要らない</span> — 外から入れないのは変換表に行が無いことの副作用で、フィルタリングの振る舞いは機器ごとに違う。ポート転送を 1 行足せば素通しになる。AWS でもインスタンス側のセキュリティグループは別に設定する。</li>
+          <li><span class="wrong">TCP keepalive を有効にすれば NAT のタイムアウトで接続は切れない</span> — Linux の既定では最初の keepalive まで 2 時間待つ。NAT ゲートウェイの 350 秒より短い値を明示しない限り、行は先に消える。</li>
+          <li><span class="wrong">「IP 確認」サイトに出るのは自分の PC の IP だ</span> — 出るのは NAT の外側のアドレスで、同じルーターや NAT ゲートウェイの内側にいる全端末が共有している。CGNAT の下では他の契約者とも共有している。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>プライベートアドレス</dt><dd>RFC 1918 が定めた組織内専用の IPv4 アドレス帯。インターネット上には現れない前提で、多くの家庭や組織で重複して使われる。</dd>
+          <dt>NAPT</dt><dd>送信元のアドレスに加えてポート番号も書き換える NAT。1 つのグローバルアドレスを多数の端末で共有できる。</dd>
+          <dt>変換表</dt><dd>NAT が覚えている「外側のアドレス・ポート ⇔ 内側の端末」の対応。返事の宛先を書き戻すときに引く。</dd>
+          <dt>アイドルタイムアウト</dt><dd>無通信がこの時間続いたら変換表の行を消す、という期限。AWS NAT ゲートウェイでは 350 秒。</dd>
+          <dt>ポート転送</dt><dd>外側の特定ポート宛ての通信を常に内側の特定端末へ渡す、固定の変換表の行。</dd>
+          <dt>CGNAT</dt><dd>通信事業者が複数の契約者で 1 つのグローバルアドレスを共有させる NAT。<code>100.64.0.0/10</code> を内側で使う。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-troubleshooting.html">Troubleshoot NAT gateways（AWS VPC ユーザーガイド）</a> — 350 秒のアイドルタイムアウトと RST、同時接続数の上限など、NAT ゲートウェイで実際に起きる症状と対策がまとまっている。</li>
+          <li><a href="https://www.rfc-editor.org/rfc/rfc4787.html">RFC 4787: NAT Behavioral Requirements for Unicast UDP</a> — マッピングとフィルタリングを分けて定義し、UDP の行を何分保つべきかを定めた文書。</li>
+          <li><a href="https://www.rfc-editor.org/rfc/rfc5382.html">RFC 5382: NAT Behavioral Requirements for TCP</a> — TCP の確立済み接続を 2 時間 4 分未満で消してはならない理由が書かれている。</li>
+          <li><a href="https://www.rfc-editor.org/rfc/rfc6598.html">RFC 6598: IANA-Reserved IPv4 Prefix for Shared Address Space</a> — CGNAT 用に <code>100.64.0.0/10</code> を予約した経緯。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>
