@@ -6,6 +6,7 @@
 
 ## 消化済み
 
+- 2026-12-17 ループ内で作ったクロージャが全部最後の値を返す理由（クロージャは値でなく変数を参照し呼ばれた時点で読むこと、Go 1.21 以前のループ変数がループ全体で 1 個だったことと v := v の意味、Go 1.22 の周回ごとの変数と 3 節形式ループの書き戻し、go.mod の go 行で切り替わること、t.Parallel サブテストが最後のケースしか検証していなかった問題、go vet loopclosure・bisect -compile=loopvar・-d=loopvar=2、JS の var と let（MDN）、Python FAQ の late binding とデフォルト引数、node と python3 で確かめる実験）（自動選定）
 - 2026-12-16 家の全端末が同じグローバル IP で通信できる理由（プライベートアドレスと RFC 1918、NAPT が送信元アドレスとポートを書き換え変換表で返事を振り分ける仕組み、外から繋がらないのは表に行が無いからでありマッピングとフィルタリングは別物であること、ポート転送、CGNAT と RFC 6598 の 100.64.0.0/10、RFC 5382・RFC 4787 のアイドルタイムアウト要件、AWS NAT ゲートウェイの 350 秒タイムアウトと RST・55,000 同時接続上限、Linux の tcp_keepalive_time 既定 2 時間、Mac で内側と外側のアドレスを比べる実験）（自動選定）
 - 2026-12-16 Go の map の走査順が毎回変わる理由（ハッシュテーブルはハッシュ値で置き場所を決め挿入順を持たないこと、Go 1 が走査順を予測不能と定義した理由と range ごとの出発点のずらし、Go 1.24 の Swiss Table、Python 3.7 で仕様化された dict の挿入順と set との違い、str・bytes のハッシュランダム化と PYTHONHASHSEED、oCERT-2011-003 のハッシュ衝突 DoS、Ruby Hash の Entry Order、JS の整数キー昇順と Map、slices.Sorted(maps.Keys(m))、fmt の map ソート表示、python3 と node で順序を確かめる実験）（自動選定）
 - 2026-12-14 引用符なしの $変数でスペース入りファイル名が複数の引数に化ける理由（argv は文字列の配列であること、Bash の展開順序と単語分割・ファイル名展開・引用符除去、IFS 既定のスペース・タブ・改行、空変数の引数消失と [ $x = foo ] の unary operator expected、nullglob / failglob / set -f / IFS の変更、"$@" と "$*" の違い、配列でのコマンド行組み立て、代入と [[ ]] の例外、zsh の SH_WORD_SPLIT 既定無効、ShellCheck SC2086、bash -c と printf で argv の切れ方を確かめる実験）（自動選定）

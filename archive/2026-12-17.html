@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — ループの中で 3 つの関数を作ったのに、なぜ 3 つとも最後の値を返すのか？</title>
+  <meta name="description" content="クロージャは値ではなく変数そのものを捕まえる。ループ変数が 1 個しか無ければ全員が同じ箱の最終値を読む。Go 1.22 と JS の let は周回ごとに変数を作り直してこれを防ぐ。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — ループの中で 3 つの関数を作ったのに、なぜ 3 つとも最後の値を返すのか？">
+  <meta property="og:description" content="クロージャは値ではなく変数そのものを捕まえる。ループ変数が 1 個しか無ければ全員が同じ箱の最終値を読む。Go 1.22 と JS の let は周回ごとに変数を作り直してこれを防ぐ。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-17.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-17 (Thu) — 第 153 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-lang">Lang</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">ループの中で 3 つの関数を作ったのに、なぜ 3 つとも最後の値を返すのか？</h2>
+      <p class="lead">古い Go のコードで <code>for _, v := range items { go func() { fmt.Println(v) }() }</code> と書き、全部の goroutine が最後の要素を処理していた経験はないだろうか。レビューで「<code>v := v</code> を足して」と言われて直したものの、なぜその 1 行で直るのかは説明できない。Go 1.22 で書けば同じコードがそのまま正しく動くのも、話をややこしくしている。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>クロージャは作られた瞬間の「値」ではなく、外側の「変数（箱）」そのものを捕まえ、呼ばれた時点の中身を読む。</li>
+          <li>ループ変数が 1 個しか作られない言語・書き方（Go 1.21 以前、JS の <code>var</code>、Python）では、全クロージャが同じ箱を共有し、ループ終了後の最終値を見る。</li>
+          <li>Go 1.22 と JS の <code>let</code> は周回ごとに新しい変数を作って解決した。Go では <code>go.mod</code> の <code>go</code> 行が 1.22 以上のときだけ新しい挙動になる。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>クロージャが覚えているのは「値」ではなく「変数」</h3>
+        <p><strong>クロージャ</strong>とは、関数が自分の外側にある変数を参照したまま持ち運べる仕組みである。<code>go func() { ... }()</code> や JS のアロー関数、Python の <code>lambda</code> がこれにあたる。素朴には「関数を作った瞬間の <code>v</code> の値がコピーされて中に入る」と考えたくなる。しかし実際に関数が持っているのは値のコピーではなく、外側の変数への参照だ。</p>
+        <p>Python の公式 FAQ がこの挙動をそのまま説明している。ループで <code>lambda: x**2</code> を 5 個作ると、呼び出すと全部 <code>16</code> を返す。<code>x</code> は lambda のローカル変数ではなく外側のスコープにあり、その値は「定義したとき」ではなく「呼ばれたとき」に読まれるからだ。ループが終わった時点で <code>x</code> は <code>4</code> なので、全員が <code>4**2</code> を計算する。FAQ はさらに、後から <code>x = 8</code> と代入すると lambda の結果が <code>64</code> に変わることも示している。中身が後から書き換わる箱を覗いている証拠である。</p>
+        <p>参照を持つ設計には理由がある。クロージャの中から外側の変数を書き換えたり（カウンタを増やすなど）、外側で更新された最新の値を読みたい場面が多いからだ。値をコピーする方式ではこれができない。問題が起きるのは「箱が 1 つしか無い」ことと組み合わさったときである。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>ループ変数は何個作られるのか</h3>
+        <p>問題の本体は、ループ変数の<strong>スコープ</strong>（変数が生きている範囲）にある。Go 1.21 以前の Go では、<code>for</code> 文で宣言した変数はループ全体で 1 個だけ作られ、周回のたびに同じ変数へ次の値が代入されていた。Go 1.22 のリリースノートは旧仕様を「一度だけ作られ、各周回で更新されていた」と書いている。</p>
+        <pre class="diagram">Go 1.21 以前（ループ全体で変数 1 個）
+ ┌────────┐
+ │ v: "c" │◀── 周回ごとに上書き
+ └────────┘
+   ▲   ▲   ▲
+   │   │   │
+  f1  f2  f3   全員が同じ箱 → "c" "c" "c"
+
+Go 1.22 以降 / JS の let（周回ごとに新規）
+ ┌────────┐ ┌────────┐ ┌────────┐
+ │ v: "a" │ │ v: "b" │ │ v: "c" │
+ └────────┘ └────────┘ └────────┘
+     ▲          ▲          ▲
+    f1         f2         f3</pre>
+        <p>goroutine の場合、<code>go</code> 文はゴルーチンを起動予約するだけで、中身が実際に走るのはたいていループが先に回り終わった後になる。そのため Go 公式ブログの例では、<code>"a" "b" "c"</code> を回して 3 つの goroutine で表示すると、多くの場合すべて <code>"c"</code> が出る。並行処理が無くても、ループ中に作った関数をスライスに溜めて後で呼ぶだけで同じことが起きる。原因は実行タイミングではなく、全員が 1 つの箱を指していることだからだ。</p>
+        <p>昔からの回避策 <code>v := v</code> は、ループ本体の中で同名の新しい変数を宣言し、その周回の値をコピーする 1 行である。本体のブロックは周回ごとに新しく始まるので、この変数は周回ごとに別物になり、クロージャはそれを捕まえる。Python の FAQ が勧める <code>lambda n=x: n**2</code> も同じ発想で、デフォルト引数は関数を定義した時点で評価されるため、その瞬間の値を lambda 自身の変数 <code>n</code> に固定できる。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>会議室のホワイトボード 1 枚に「今日の担当: A さん」と書き、3 人に「ボードを見て担当者に連絡して」と頼む。ボードは翌日「B さん」、翌々日「C さん」と書き換わる。3 人が実際にボードを見に行くのが最終日以降なら、全員が C さんに連絡する。頼まれた人が持っていたのは「担当者の名前」ではなく「どのボードを見るか」だからだ。周回ごとに新しいメモ用紙を 1 枚ずつ渡せば（周回ごとの変数）、各自が自分の紙の名前を読む。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>Go 1.22 と JS の let は「周回ごとに新しい変数」で解決した</h3>
+        <p>Go 1.22 は言語仕様を変え、<code>for</code> 文の変数を周回ごとに新しく作るようにした。Go Wiki の説明では、3 節形式の <code>for i := 0; i &lt; n; i++</code> でも「ループ本体の先頭に <code>i := i</code> があるかのように」振る舞い、本体の終わりでその値を次の周回用の変数へ書き戻す。だから <code>i++</code> は従来どおり機能し、かつ各周回のクロージャは別々の <code>i</code> を持つ。</p>
+        <p>この切り替えは Go のツールチェーンのバージョンではなく、モジュールの宣言で決まる。新しい挙動になるのは、コンパイル対象のパッケージが属するモジュールの <code>go.mod</code> に <code>go 1.22</code> 以上と書いてある場合に限られる。</p>
+        <pre class="code">// go.mod
+module example.com/app
+
+go 1.21   // ← Go 1.23 でビルドしても旧挙動（変数 1 個）
+// go 1.22 にすると、このモジュールのループだけ周回ごとの変数になる</pre>
+        <p>つまり手元の <code>go version</code> が新しくても、<code>go</code> 行が古いままのモジュールは旧来の共有バグを抱え続ける。逆に <code>go</code> 行を 1.22 に上げた瞬間、ループの意味が変わる。Go Wiki によると、コンパイル結果が変わるのはループ変数のアドレスを取る（<code>&amp;i</code>）かクロージャで捕まえるループだけで、エスケープ解析で変数をスタックに置けない場合はヒープ確保が増えうる。その増加は <code>pprof --alloc_objects</code> のメモリ確保プロファイルで見えるはずだ、とされている。</p>
+        <p>JavaScript は ES2015 の <code>let</code> で同じ解決をすでに入れていた。MDN の <code>for</code> 文のページによれば、初期化部が <code>let</code> 宣言のとき、本体を 1 回評価するたびに新しいスコープと新しい変数が作られ、前の周回の値で初期化されてから <code>i++</code> が評価される。一方 <code>var</code> は関数スコープでループ本体に閉じないため、<code>setTimeout</code> で 3 回ログを予約すると <code>3, 3, 3</code> が出る。<code>let</code> にするだけで <code>0, 1, 2</code> になる。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>「直ったはずのテスト」が 1.22 で落ちる理由</h3>
+        <p>周回ごとの変数は既存のバグを直すだけに思える。しかし Go 公式ブログは、移行で壊れるのは本番コードよりもテストのほうが多かったと報告している。典型は、テーブル駆動テストで <code>t.Run</code> の中で <code>t.Parallel()</code> を呼ぶパターンだ。並列サブテストは親のループが終わるまで待たされるので、旧挙動では全サブテストが最後のテストケースだけを検証していた。最後のケースが通れば全部緑になり、途中のケースのバグは見逃されていた。</p>
+        <p>1.22 で各サブテストが本来のケースを検証するようになると、ずっと隠れていた失敗が表に出る。テストが落ちたのは移行のせいではなく、テストが初めて正しく動いた結果である。Google は 2023 年 5 月から社内のビルドを新挙動に切り替え、ブログ執筆時点までの 4 か月で本番コードの問題報告はゼロだったが、修正によって誤ったテストが多数見つかったという。</p>
+        <p>どのループが原因で落ちたか分からないときのために、Go チームは <code>bisect</code> ツールを用意している。<code>go install golang.org/x/tools/cmd/bisect@latest</code> で入れ、<code>bisect -compile=loopvar go test</code> と実行すると、新挙動にすると結果が変わるループを特定する。また <code>go build -gcflags=all=-d=loopvar=2</code> で、コンパイル結果が変わるループの一覧を出せる。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>Go では、<code>go</code> 行が 1.21 以下のモジュールでループ内から goroutine・<code>defer</code>・<code>t.Run</code> の並列サブテストを起動しているコードが要注意だ。<code>go vet</code> の <code>loopclosure</code> 検査が旧挙動のファイルでこのパターンを警告する（Go 1.22 以上を要求するファイルでは、危険が無くなったため報告しなくなった）。<code>go</code> 行を上げる PR では、テストの新たな失敗を「移行で壊れた」と決めつけず、以前から検証できていなかったケースが無いか見る。既存コードの <code>v := v</code> は 1.22 以降は不要になるが、残っていても動作は変わらない。JS では古いコードの <code>for (var i ...)</code> 内でイベントハンドラやタイマーを登録している箇所、Python ではループ内で <code>lambda</code> やコールバックを登録する箇所（GUI のボタン、リトライ関数の組み立てなど）で同じ形のバグが出る。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>Node と Python で「1 個の箱を共有するループ」と「周回ごとに箱を作るループ」を並べて実行し、出力の違いを確かめる。</p>
+        <pre class="code">node -e '
+const a = [], b = [];
+for (var i = 0; i &lt; 3; i++) a.push(() =&gt; i);
+for (let j = 0; j &lt; 3; j++) b.push(() =&gt; j);
+console.log("var:", a.map(f =&gt; f()));
+console.log("let:", b.map(f =&gt; f()));'
+
+python3 -c '
+fs = [lambda: x for x in range(3)]
+gs = [lambda n=x: n for x in range(3)]
+print("late:", [f() for f in fs])
+print("default:", [g() for g in gs])'</pre>
+        <p><code>var</code> は <code>[ 3, 3, 3 ]</code>、<code>let</code> は <code>[ 0, 1, 2 ]</code> になるはずだ。<code>var</code> 版が 2 ではなく 3 を返すのは、ループを抜ける条件判定のために <code>i</code> がもう 1 回増やされているからで、関数が「ループ終了後の箱」を読んでいることがよく分かる。Python は <code>late: [2, 2, 2]</code>、デフォルト引数で値を固定した側は <code>default: [0, 1, 2]</code> になる。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">goroutine の実行タイミングが遅いせいで起きる並行処理特有のバグだ</span> — 原因は全クロージャが 1 個の変数を共有していることで、並行処理が無くても関数を溜めて後で呼べば同じ結果になる。タイミングは症状の出方を変えるだけである。</li>
+          <li><span class="wrong">Go 1.22 以降のツールチェーンでビルドすれば自動的に直る</span> — 新挙動はモジュールの <code>go.mod</code> の <code>go</code> 行が 1.22 以上のときだけ適用される。<code>go 1.21</code> のままのモジュールは新しいコンパイラでも旧挙動で動く。</li>
+          <li><span class="wrong">クロージャは作られたときの値をコピーして持っている</span> — 持っているのは外側の変数への参照で、呼ばれた時点の中身を読む。値を固定したいときは <code>v := v</code> やデフォルト引数のように、新しい変数へコピーする必要がある。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>クロージャ</dt><dd>外側のスコープの変数を参照したまま持ち運べる関数。値ではなく変数そのものを捕まえる。</dd>
+          <dt>スコープ</dt><dd>変数が有効な範囲。ループ全体か、1 周回かで変数の個数が変わる。</dd>
+          <dt>ループ変数</dt><dd><code>for</code> 文で宣言され、周回ごとに次の値を受け取る変数（<code>i</code> や <code>v</code>）。</dd>
+          <dt>loopclosure</dt><dd><code>go vet</code> の検査の 1 つ。ループ変数を周回より長生きしうる関数リテラルから参照している箇所を警告する。</dd>
+          <dt>エスケープ解析</dt><dd>変数を関数の外に持ち出されるかをコンパイラが調べ、スタックとヒープのどちらに置くか決める処理。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://go.dev/blog/loopvar-preview">Fixing For Loops in Go 1.22</a> — Go チームによる変更の動機。Let's Encrypt の実例と、並列サブテストが最後のケースしか検証していなかった例が載っている。</li>
+          <li><a href="https://go.dev/wiki/LoopvarExperiment">LoopvarExperiment (Go Wiki)</a> — 3 節形式ループの扱い、性能への影響、<code>bisect</code> によるループ特定の手順をまとめた FAQ。</li>
+          <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/for">for - JavaScript | MDN</a> — <code>let</code> が周回ごとに新しいスコープを作る手順と、<code>var</code> との違いを例付きで説明している。</li>
+          <li><a href="https://docs.python.org/3/faq/programming.html#why-do-lambdas-defined-in-a-loop-with-different-values-all-return-the-same-result">Python FAQ: Why do lambdas defined in a loop with different values all return the same result?</a> — 「呼ばれたときに読む」挙動とデフォルト引数による回避策の一次ソース。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>

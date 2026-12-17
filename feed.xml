@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-16T18:35:16+09:00</updated>
+  <updated>2026-12-17T10:52:01+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>ループの中で 3 つの関数を作ったのに、なぜ 3 つとも最後の値を返すのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-17.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-17.html</id>
+    <updated>2026-12-17T10:52:01+09:00</updated>
+    <summary>クロージャは値ではなく変数そのものを捕まえるため、ループ変数が 1 個しか無いと全員が最終値を読む。Go 1.22 と JS の let は周回ごとに変数を作り直して防ぐが、Go は go.mod の go 行が 1.22 以上のときだけ。</summary>
+  </entry>
   <entry>
     <title>家中の端末が同じ IP を名乗っているのに、なぜ返事は正しい端末に届くのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-16-2.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-12-04-2.html</id>
     <updated>2026-12-04T19:45:54+09:00</updated>
     <summary>「返ってきたら次を送る」負荷試験はサーバーが詰まると送信も止め、遅い時間帯をほぼ記録しない。この協調的省略が p99 を何桁も良く見せる。本番に近づけるには k6 の到着率ベース executor と dropped_iterations を使う。</summary>
-  </entry>
-  <entry>
-    <title>スキーマを渡しただけなのに、なぜ LLM は壊れた JSON を返さなくなるのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-04.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-12-04.html</id>
-    <updated>2026-12-04T06:05:45+09:00</updated>
-    <summary>構造化出力はスキーマを文法に変換し、毎トークン許可外の確率を 0 にして形を守らせる。モデル自体は変わらず値の正しさは保証されない。max_tokens 切れと拒否では壊れるので stop_reason を見てからパースする。</summary>
   </entry>
 </feed>
