@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-17T10:52:01+09:00</updated>
+  <updated>2026-12-18T09:51:43+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>INSERT が失敗しただけなのに、なぜ次のレコードの ID は番号が飛ぶのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-18.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-18.html</id>
+    <updated>2026-12-18T09:51:43+09:00</updated>
+    <summary>シーケンスや AUTO_INCREMENT は並行する INSERT を待たせないため、払い出した番号を ROLLBACK や一意制約違反でも戻さない。ID は欠番だらけになり、ID 順はコミット順とも一致しない。</summary>
+  </entry>
   <entry>
     <title>ループの中で 3 つの関数を作ったのに、なぜ 3 つとも最後の値を返すのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-17.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-12-05.html</id>
     <updated>2026-12-05T11:59:56+09:00</updated>
     <summary>async 関数は最初の await で Promise を返して戻り、forEach はそれを捨てる。だから待たずに全件が同時に走り、例外も try/catch で捕まらない。直すなら for...of か Promise.all。</summary>
-  </entry>
-  <entry>
-    <title>負荷試験の p99 は 10ms だったのに、なぜ本番では同じ負荷で数秒待たされるのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-04-2.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-12-04-2.html</id>
-    <updated>2026-12-04T19:45:54+09:00</updated>
-    <summary>「返ってきたら次を送る」負荷試験はサーバーが詰まると送信も止め、遅い時間帯をほぼ記録しない。この協調的省略が p99 を何桁も良く見せる。本番に近づけるには k6 の到着率ベース executor と dropped_iterations を使う。</summary>
   </entry>
 </feed>

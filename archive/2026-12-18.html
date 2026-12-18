@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — INSERT が失敗しただけなのに、なぜ次のレコードの ID は番号が飛ぶのか？</title>
+  <meta name="description" content="連番の払い出しはトランザクションの外で行われ、ROLLBACK や一意制約違反でも戻らない。だから ID は欠番だらけになり、ID 順はコミット順とも一致しない。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — INSERT が失敗しただけなのに、なぜ次のレコードの ID は番号が飛ぶのか？">
+  <meta property="og:description" content="連番の払い出しはトランザクションの外で行われ、ROLLBACK や一意制約違反でも戻らない。だから ID は欠番だらけになり、ID 順はコミット順とも一致しない。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-18.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-18 (Fri) — 第 154 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-db">DB</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">INSERT が失敗しただけなのに、なぜ次のレコードの ID は番号が飛ぶのか？</h2>
+      <p class="lead">管理画面のユーザー一覧を眺めていたら、ID が 41, 42, 45 と並んでいた。43 と 44 は誰も消していない。思い返すと、昨日メールアドレス重複のエラーが 2 回出ていた。失敗して ROLLBACK されたはずの INSERT が、なぜ番号だけは持っていったのだろうか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>Postgres のシーケンスも MySQL の AUTO_INCREMENT も、払い出した番号を ROLLBACK で戻さない。戻す設計にすると、並行する INSERT が互いのコミットを待つ羽目になるからだ。</li>
+          <li>一意制約違反・<code>ON CONFLICT DO NOTHING</code>・キャッシュ付きシーケンスでも欠番は生まれる。保証されるのは「重複しない」ことだけで、「隙間なく並ぶ」ことではない。</li>
+          <li>ID の大小はコミット順とも一致しない。<code>WHERE id &gt; 最後に見た ID</code> で差分を取る同期処理は、後から現れる小さい ID を取りこぼすことがある。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>番号は「行」ではなく「カウンタ」から来ている</h3>
+        <p>自動採番の ID は、テーブルの中の最大値を見て +1 しているわけではない。Postgres では、<code>serial</code> や <code>GENERATED ... AS IDENTITY</code> の列の裏に<strong>シーケンス</strong>（番号を 1 つずつ払い出すことだけを仕事にする、テーブルとは別の DB オブジェクト）が作られ、INSERT のたびに <code>nextval()</code> 関数がそこから次の番号をもらう。MySQL の InnoDB では、テーブルごとに<strong>AUTO_INCREMENT カウンタ</strong>がメモリ上にあり、同じ役割を果たす。</p>
+        <p>つまり ID の採番は「行を書く」処理とは別の、「カウンタを 1 進める」処理である。行の書き込みはトランザクションの一部として ROLLBACK で取り消せる。問題は、カウンタを進めた操作もトランザクションの一部として扱われるのか、という点にある。</p>
+        <pre class="diagram">  Tx A          シーケンス          Tx B
+   │            ┌──────┐            │
+   ├─nextval()─▶│  42  │            │
+   │◀─── 43 ────┤  43  │            │
+   │            │  44  ├─── 44 ────▶│
+   ▼ ROLLBACK   │  45  │     COMMIT ▼
+  43 は返却     └──────┘
+  されない   次の nextval() は 45
+
+  テーブルに残る ID: 42, 44（43 は欠番）</pre>
+      </section>
+
+      <section class="body-section">
+        <h3>戻せば済むように見える。しかし戻すと全員が待たされる</h3>
+        <p>ROLLBACK したならカウンタも 1 つ戻せばよい、と考えたくなる。しかし上の図で、Tx A が 43 を取った直後に Tx B が 44 を取っていたらどうなるか。カウンタを 43 に戻すと、次の INSERT がまた 44 を受け取り、Tx B の 44 と衝突する。安全に戻すには「43 を取った Tx A の結末が決まるまで、誰にも次の番号を渡さない」しかない。</p>
+        <p>それは採番を事実上 1 本の行列に並べることを意味する。1 件の INSERT が長いトランザクションの中にあれば、そのコミットまで他の全 INSERT が止まる。Postgres の公式ドキュメントはこの理由をそのまま書いている。同じシーケンスから番号を取る並行トランザクションをブロックしないために、<code>nextval</code> で得た値は呼び出し元が後でアボートしても再利用されない。そのうえで、シーケンスで「隙間のない連番」は作れないと明記している。</p>
+        <p>MySQL も同じ判断をしている。InnoDB のドキュメントは、どのロックモードでも、ロールバックしたトランザクションが生成した AUTO_INCREMENT 値は「失われ」、再利用されないと述べる。採番だけはトランザクションの外に出し、並行性を取った。欠番はその代償である。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>銀行の窓口の整理券だ。発券機は 43 番を渡した客が用事を済ませずに帰っても、44 番の客が待っている以上、43 番を回収して次の人に配り直したりしない。配り直すには「43 番の客が戻ってくるか確定するまで発券を止める」しかなく、それでは待合室が詰まる。整理券が保証するのは「同じ番号の客が 2 人いない」ことだけで、「呼ばれた番号が全部窓口に来る」ことではない。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>ROLLBACK 以外にも欠番は生まれる</h3>
+        <p>冒頭の「メールアドレス重複」は、明示的な ROLLBACK を書いていなくても欠番を作る。INSERT 文は、挿入する行を組み立てる段階で <code>nextval()</code> を呼び、その後で一意制約をチェックする。違反でエラーになった時点で番号はすでに消費されている。Postgres のドキュメントは、<code>INSERT ... ON CONFLICT</code> もエラーにならないのに同じ理由で番号を消費すると注記している。「既にあれば何もしない」upsert を毎分走らせるバッチがあると、行は増えないのに ID だけが毎分進む。</p>
+        <p>2 つ目の発生源はシーケンスの <code>CACHE</code> 設定だ。<code>CACHE</code> は、セッションが一度に何個の番号を先取りしてメモリに持つかを決める。Postgres の既定は 1（先取りなし）である。</p>
+        <pre class="code">-- 1 回のアクセスで 20 個ぶん先取りする
+ALTER SEQUENCE users_id_seq CACHE 20;</pre>
+        <p>これを 20 にすると、シーケンスへのアクセス回数は減るが、セッションが使い切らずに終わった残りの番号は捨てられる。さらに、セッション A が 1〜20、B が 21〜40 を先取りすると、A がまだ 2 を出していないうちに B が 21 を出す。ドキュメントは、CACHE が 1 より大きい場合は値が「互いに異なる」ことだけを前提にし、順番どおりに生成されるとは考えるなと述べている。3 つ目はクラッシュで、Postgres のドキュメントは DB のクラッシュも欠番の原因になると書いている。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>本当に困るのは欠番より「順序のずれ」</h3>
+        <p>欠番そのものは、ID を見た目以上の意味で使わない限り害はない。厄介なのは、<strong>ID の大小がコミット順と一致しない</strong>ことだ。CACHE が 1 でも、Tx A が 43、Tx B が 44 を取り、B が先にコミットすれば、外から見えるのは 44 が先、43 が後になる。採番は INSERT 時点、可視化はコミット時点で起きるので、その間の長さがトランザクションごとに違えば順序は入れ替わる。</p>
+        <p>すると、「前回処理した最大 ID より大きい行だけ取る」差分同期が壊れる。44 が見えた時点で同期を走らせ「最大 ID = 44」を記録すると、その後にコミットされた 43 は <code>WHERE id &gt; 44</code> に二度と引っかからない。対策としては、取り込み側で直近の一定範囲を重複込みで読み直す、あるいは変更を WAL / binlog から読む CDC（Change Data Capture）に切り替える、といった方法が取られる。</p>
+        <p>帳票番号のように法令や業務で欠番が許されない番号が必要なら、自動採番の ID とは別に作る。典型は「次の番号」を 1 行だけ持つカウンタテーブルを、行ロックを取りながら同じトランザクション内で更新する方法だ。ロールバックすればカウンタの更新も戻るので欠番は出ないが、先に述べたとおり、そのカウンタを使う INSERT は 1 列に並ぶ。隙間のなさと並行性は交換関係にあり、自動採番は並行性を選んだ仕組みである。</p>
+        <pre class="code">-- 欠番を許さない番号（並行性と引き換え）
+UPDATE invoice_counter
+   SET next_no = next_no + 1
+ RETURNING next_no - 1 AS invoice_no;</pre>
+      </section>
+
+      <section class="body-section">
+        <h3>MySQL の昔話: 再起動で番号が「戻った」時代</h3>
+        <p>MySQL 5.7 以前の InnoDB は AUTO_INCREMENT カウンタをメモリにしか持たず、再起動後の最初の INSERT で <code>SELECT MAX(ai_col) ... FOR UPDATE</code> 相当を実行してカウンタを作り直していた。そのため、ROLLBACK の直後に再起動すると、ロールバックで捨てられた番号が再利用されることがあった。消した行の ID が別の行に再び割り当てられると、外部システムに残っていた古い ID 参照が別人のデータを指しうる。</p>
+        <p>MySQL 8.0 からは、カウンタの現在の最大値が変わるたびに redo ログへ書かれ、チェックポイントごとにデータディクショナリへ保存されるようになり、再起動をまたいで保持される。ただしドキュメントは、予期しないサーバー終了の場合には、割り当て済みの値が再利用されないことまでは保証できないと注記している。また 8.0 では <code>innodb_autoinc_lock_mode</code> の既定が 1（consecutive）から 2（interleaved）に変わった。2 では、<code>INSERT ... SELECT</code> のように行数が事前に分からない一括 INSERT が他の INSERT と並行すると、1 文の中の ID すら連続しないことがあり、「欠番も順序のずれも普通に起こる」前提はさらに強まっている。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>「ID が飛んでいる、データが消えたのでは」という問い合わせは、まず一意制約違反のエラーログや upsert バッチを確認すれば説明がつくことが多い。設計面では、ID を件数の代わりに使う（「最大 ID = 会員数」と表示する）、ID 順を作成順と見なしてカーソル同期する、欠番を監査上の異常として扱う、の 3 つが事故のもとになる。並び順が必要なら <code>created_at</code> などの列を明示的に持ち、取りこぼしが許されない同期は CDC を検討する。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>Postgres をコンテナで起動し、ROLLBACK と <code>ON CONFLICT DO NOTHING</code> がそれぞれ番号を 1 つずつ消費することを確かめる。</p>
+        <pre class="code">docker run --rm -d --name seqlab -e POSTGRES_PASSWORD=pw postgres:17
+sleep 8
+docker exec -i seqlab psql -U postgres &lt;&lt;'SQL'
+CREATE TABLE users (
+  id bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  email text UNIQUE
+);
+INSERT INTO users (email) VALUES ('a@example.com');
+BEGIN;
+INSERT INTO users (email) VALUES ('b@example.com');
+ROLLBACK;
+INSERT INTO users (email) VALUES ('a@example.com')
+  ON CONFLICT DO NOTHING;
+INSERT INTO users (email) VALUES ('c@example.com');
+SELECT * FROM users ORDER BY id;
+SQL
+docker stop seqlab</pre>
+        <p>最後の SELECT では <code>a@example.com</code> が id 1、<code>c@example.com</code> が id 4 になるはずだ。2 は ROLLBACK された b に、3 は何も挿入しなかった <code>ON CONFLICT</code> に使われ、どちらも戻ってこない。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">ID が飛んでいるのは誰かが行を削除したからだ</span> — ROLLBACK、一意制約違反、<code>ON CONFLICT</code>、シーケンスのキャッシュ、クラッシュでも欠番は生まれる。削除の痕跡とは限らない。</li>
+          <li><span class="wrong">ID が大きい行ほど後にコミットされている</span> — 採番は INSERT 時、可視化はコミット時に起きるので、長いトランザクションが取った小さい ID は後から現れうる。</li>
+          <li><span class="wrong">ROLLBACK すれば DB は完全に元の状態に戻る</span> — テーブルの行は戻るが、シーケンスや AUTO_INCREMENT カウンタは並行性のためにトランザクションの外で進み、戻らない。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>シーケンス</dt><dd>Postgres で番号を 1 つずつ払い出す専用オブジェクト。<code>nextval()</code> で次の値を取る。</dd>
+          <dt>AUTO_INCREMENT</dt><dd>MySQL の自動採番列。InnoDB はテーブルごとのカウンタから値を割り当てる。</dd>
+          <dt>欠番</dt><dd>払い出されたがテーブルに残らなかった番号。再利用されない。</dd>
+          <dt>CACHE（シーケンス）</dt><dd>セッションが一度に先取りする番号の数。Postgres の既定は 1。</dd>
+          <dt>CDC</dt><dd>Change Data Capture。WAL や binlog から変更を順に読み出して他システムへ流す手法。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://www.postgresql.org/docs/current/functions-sequence.html">PostgreSQL: Sequence Manipulation Functions</a> — <code>nextval</code> が再利用されない理由と <code>ON CONFLICT</code> の注意が一次資料で読める。</li>
+          <li><a href="https://www.postgresql.org/docs/current/sql-createsequence.html">PostgreSQL: CREATE SEQUENCE</a> — <code>CACHE</code> を 1 より大きくしたときの欠番と順序の乱れの説明がある。</li>
+          <li><a href="https://dev.mysql.com/doc/refman/8.0/en/innodb-auto-increment-handling.html">MySQL 8.0: AUTO_INCREMENT Handling in InnoDB</a> — ロックモードごとの挙動と、5.7 以前の再起動時の番号再利用の経緯がまとまっている。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>

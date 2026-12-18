@@ -40,7 +40,7 @@
         <button class="chip" data-cat="container">Container <span class="chip-count">23</span></button>
         <button class="chip" data-cat="lang">Lang <span class="chip-count">21</span></button>
         <button class="chip" data-cat="network">Network <span class="chip-count">21</span></button>
-        <button class="chip" data-cat="db">DB <span class="chip-count">19</span></button>
+        <button class="chip" data-cat="db">DB <span class="chip-count">20</span></button>
         <button class="chip" data-cat="security">Security <span class="chip-count">12</span></button>
         <button class="chip" data-cat="arch">Arch <span class="chip-count">10</span></button>
         <button class="chip" data-cat="dev">Dev <span class="chip-count">10</span></button>
@@ -63,6 +63,13 @@
 
     <section class="section month" data-month="2026-12">
       <div class="section-title">2026 年 12 月 <span class="count"></span></div>
+      <div class="card" data-cat="db" data-diff="基礎"
+           data-search="insert が失敗しただけなのに、なぜ次のレコードの id は番号が飛ぶのか？ 採番は並行性のためトランザクションの外で進み、rollback・一意制約違反・on conflict でも戻らない。だから id は欠番だらけで、id 順はコミット順とも一致しない。" data-terms="シーケンス / AUTO_INCREMENT / 欠番 / CACHE（シーケンス） / CDC">
+        <h3><a href="2026-12-18.html">INSERT が失敗しただけなのに、なぜ次のレコードの ID は番号が飛ぶのか？</a></h3>
+        <div class="summary">採番は並行性のためトランザクションの外で進み、ROLLBACK・一意制約違反・ON CONFLICT でも戻らない。だから ID は欠番だらけで、ID 順はコミット順とも一致しない。</div>
+        <div class="term-hit"></div>
+        <div class="meta"><span class="tag tag-db">DB</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-18</span></div>
+      </div>
       <div class="card" data-cat="lang" data-diff="基礎"
            data-search="ループの中で 3 つの関数を作ったのに、なぜ 3 つとも最後の値を返すのか？ クロージャは値でなく変数を捕まえるので、ループ変数が 1 個だと全員が最終値を読む。go 1.22 と js の let は周回ごとに変数を作って解決した。" data-terms="クロージャ / スコープ / ループ変数 / loopclosure / エスケープ解析">
         <h3><a href="2026-12-17.html">ループの中で 3 つの関数を作ったのに、なぜ 3 つとも最後の値を返すのか？</a></h3>
