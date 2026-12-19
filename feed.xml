@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-19T09:46:28+09:00</updated>
+  <updated>2026-12-20T08:58:04+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>数字の配列を sort() しただけなのに、なぜ JS は 10 を 9 より前に並べるのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-20.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-20.html</id>
+    <updated>2026-12-20T08:58:04+09:00</updated>
+    <summary>比較関数の無い sort() は要素を文字列にして文字コード順に比べるため 10 が 9 より前に来る。数値は a - b で比べ、真偽値を返す比較関数は使わない。</summary>
+  </entry>
   <entry>
     <title>depends_on: db と書いたのに、なぜアプリは起動直後に DB 接続エラーで落ちるのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-19.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-12-07.html</id>
     <updated>2026-12-07T11:44:36+09:00</updated>
     <summary>Service は TCP 接続単位で Pod を選び、gRPC は HTTP/2 の 1 本の長寿命接続に全 RPC を載せるため負荷が 1 Pod に偏る。ヘッドレス Service と round_robin、MaxConnectionAge、L7 プロキシで散らす。</summary>
-  </entry>
-  <entry>
-    <title>スクリプトで cd も export もしたのに、なぜ実行後のターミナルには何も残らないのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-06.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-12-06.html</id>
-    <updated>2026-12-06T11:31:01+09:00</updated>
-    <summary>シェルはスクリプトを子プロセスで実行し、子は作業ディレクトリと環境変数のコピーを持つだけ。cd や export は子の終了と共に消える。親を変えたいなら source かシェル関数、値だけなら標準出力で受け取る。</summary>
   </entry>
 </feed>

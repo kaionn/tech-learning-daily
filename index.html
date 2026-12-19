@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tech Learning Daily — depends_on: db と書いたのに、なぜアプリは起動直後に DB 接続エラーで落ちるのか？</title>
-  <meta name="description" content="Compose の depends_on は既定でコンテナの「起動」しか待たない。DB が接続を受け付けるかは healthcheck という自前の問いで判定し、condition: service_healthy で待たせる。">
+  <title>Tech Learning Daily — 数字の配列を sort() しただけなのに、なぜ JS は 10 を 9 より前に並べるのか？</title>
+  <meta name="description" content="JS の sort() は比較関数を渡さないと要素を文字列に変えて文字コード順に比べるため 10 が 9 より前に来る。比較関数の約束事と、文字列の自然な並びの作り方まで解説する。">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Tech Learning Daily">
-  <meta property="og:title" content="Tech Learning Daily — depends_on: db と書いたのに、なぜアプリは起動直後に DB 接続エラーで落ちるのか？">
-  <meta property="og:description" content="Compose の depends_on は既定でコンテナの「起動」しか待たない。DB が接続を受け付けるかは healthcheck という自前の問いで判定し、condition: service_healthy で待たせる。">
+  <meta property="og:title" content="Tech Learning Daily — 数字の配列を sort() しただけなのに、なぜ JS は 10 を 9 より前に並べるのか？">
+  <meta property="og:description" content="JS の sort() は比較関数を渡さないと要素を文字列に変えて文字コード順に比べるため 10 が 9 より前に来る。比較関数の約束事と、文字列の自然な並びの作り方まで解説する。">
   <meta property="og:url" content="https://tech-learn.kaion-lab.com/">
   <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -22,161 +22,134 @@
   <div class="container">
     <header>
       <h1>Tech Learning Daily</h1>
-      <div class="date">2026-12-19 (Sat) — 第 155 号</div>
+      <div class="date">2026-12-20 (Sun) — 第 156 号</div>
       <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
     </header>
 
     <article class="article">
       <div class="meta-bar">
-        <span class="tag tag-container">Container</span>
+        <span class="tag tag-lang">Lang</span>
         <span class="difficulty">🌿 基礎</span>
         <span class="read-time">⏱ 約 7 分</span>
       </div>
-      <h2 class="article-title">depends_on: db と書いたのに、なぜアプリは起動直後に DB 接続エラーで落ちるのか？</h2>
-      <p class="lead">新しく入ったメンバーが <code>docker compose up</code> を叩いたら、アプリが <code>Connection refused</code> で落ちた。もう一度叩くと今度は動く。<code>compose.yaml</code> には <code>depends_on: [db]</code> と書いてあり、DB が先に起動することは保証されているはずだ。順番は守られているのに、なぜアプリは DB に繋がらなかったのだろうか。</p>
+      <h2 class="article-title">数字の配列を sort() しただけなのに、なぜ JS は 10 を 9 より前に並べるのか？</h2>
+      <p class="lead">管理画面の「価格の安い順」ボタンを押したら、1,000 円の商品が 200 円より先に出てきた。コードは <code>prices.sort()</code> の 1 行で、配列には数値しか入っていない。テストデータが 1 桁の値ばかりだったので誰も気づかなかった。数値を並べるだけの関数が、なぜ桁の多い数を前に持ってくるのだろうか。</p>
 
       <div class="tldr">
         <div class="box-title">🎯 3 行まとめ</div>
         <ul>
-          <li>短い書き方の <code>depends_on</code> が保証するのは「DB コンテナのプロセスが起動した後にアプリを起動する」ことまでで、DB が接続を受け付けるかどうかは待たない。</li>
-          <li>「準備できた」の意味はアプリごとに違うので、Compose は自分では判定しない。<code>healthcheck</code> で判定コマンドを渡し、<code>condition: service_healthy</code> で合格を待たせる。</li>
-          <li>healthy は起動時点の判定にすぎない。DB は後から落ちることもあるので、アプリ側の接続リトライは別途必要になる。</li>
+          <li>比較関数を渡さない <code>sort()</code> は、要素をいったん文字列に変え、文字コード（UTF-16 のコード単位）の順に比べる。<code>"10"</code> は 1 文字目の <code>"1"</code> が <code>"9"</code> より小さいので前に来る。</li>
+          <li>数値として並べたいときは <code>(a, b) =&gt; a - b</code> のように「負・0・正」を返す比較関数を渡す。<code>a &gt; b</code> のように真偽値を返す関数は約束を破っており、エンジンによっては並べ替えが起きない。</li>
+          <li><code>sort()</code> は元の配列を書き換える。<code>"file10"</code> と <code>"file2"</code> のような文字列を人間の感覚で並べたいときは <code>Intl.Collator</code> の <code>numeric</code> を使う。</li>
         </ul>
       </div>
 
       <section class="body-section">
-        <h3>「起動した」と「準備できた」は別のイベントである</h3>
-        <p>Docker がコンテナを「起動した」と判断するのは、コンテナの最初のプロセス（PID 1）が実行を始めた時点である。そのプロセスが内部で何をしているかを Docker は知らない。Postgres なら、プロセスが動き始めてからデータディレクトリの検査、共有メモリの確保、ポートの listen を経て、ようやく接続を受け付ける。</p>
-        <p>初回起動ではこの差がさらに広がる。公式 Postgres イメージは、データディレクトリが空のときにデータベースを作る初期化処理を走らせ、ドキュメントにも初期化中は外からの接続を受け付けないと書かれている。このときイメージは一時的なサーバーを起動して初期化スクリプトを流すが、その一時サーバーは Unix ソケットでしか待ち受けない。初期化が終わると一時サーバーを止め、本番用のサーバーを改めて起動する。</p>
-        <p>Docker 公式ドキュメントは、この点をはっきり書いている。Compose は起動時にコンテナが「ready」になるまでは待たず、「running」になるまでしか待たない。新メンバーの環境は DB ボリュームが空なので、初期化の数秒のあいだにアプリが接続しに行って <code>Connection refused</code> になった。2 回目は初期化済みで DB の立ち上がりが速く、たまたま間に合った。</p>
-        <pre class="diagram">時間 ──────────────────────────▶
+        <h3>既定の比較は「文字列にしてから比べる」</h3>
+        <p>MDN によると、<code>Array.prototype.sort</code> の既定の並び順は「要素を文字列に変換し、その UTF-16 コード単位の列を比べた昇順」である。コード単位とは、JS が文字列を内部で保持する 16 ビットの数値 1 つ 1 つのことで、<code>"1"</code> は 0x31、<code>"9"</code> は 0x39 になる。文字列どうしの比較は辞書と同じく 1 文字目から順に比べ、最初に違った位置で大小を決める。</p>
+        <p>だから <code>[10, 9, 1]</code> を並べると、比較の場面では <code>"10"</code>・<code>"9"</code>・<code>"1"</code> として扱われる。<code>"10"</code> と <code>"9"</code> は 1 文字目の <code>"1"</code> と <code>"9"</code> で勝負が決まり、2 文字目の <code>"0"</code> は見られもしない。結果は <code>[1, 10, 9]</code> になる。MDN の例でも <code>[1, 30, 4, 21, 100000]</code> は <code>[1, 100000, 21, 30, 4]</code> に並ぶ。</p>
+        <p>ここで一つ予想が外れる点がある。配列の中身が文字列に置き換わるように思えるが、実際は返ってくる要素は数値のままだ。文字列化は比較のためだけに行われ、並べ替えるのは元の値である。そのため <code>typeof</code> で調べても異常は見つからず、気づくきっかけは並び順だけになる。</p>
+        <pre class="diagram">[10, 9, 1].sort()
 
-db  ┌ running ─────────────────────
-    │ initdb │ 一時サーバー│ 本番サーバー
-    │        │ (Unixのみ) │ :5432 listen
-    └────────┴────────────┴──────▶ ready
-
-app       ┌ running
-          │ 5432 へ接続 ─▶ ✕ refused
-          └ (短い depends_on はここで解放)
-
-          ◀─ この隙間を Compose は見ない ─▶</pre>
-      </section>
-
-      <section class="body-section">
-        <h3>なぜ Compose は「準備できた」を判定してくれないのか</h3>
-        <p>ポートが開いたら準備完了とみなせばよいように思える。しかし実際はそれでも足りない。ポートを listen した Web サーバーがキャッシュの温めを終えていないこともあるし、Postgres が接続は受けてもデータベースがまだ作られていないこともある。何をもって「使える」とするかはアプリごとに違い、外側のツールが一律に決めることはできない。</p>
-        <p>そこで Docker は、判定を利用者に委ねる仕組みを用意した。それが <strong>healthcheck</strong>（コンテナ内で定期的に実行され、終了コードで健康状態を報告するコマンド）である。終了コード 0 なら healthy、1 なら失敗を意味する。コンテナの状態は <code>starting</code> から始まり、検査が 1 回成功すると <code>healthy</code>、連続して <code>retries</code> 回失敗すると <code>unhealthy</code> になる。</p>
-        <p>Compose の <code>depends_on</code> は、この状態を待つ条件として <code>condition</code> を指定できる。<code>service_started</code> は起動だけを待つ（短い書き方と同じ）、<code>service_healthy</code> は healthcheck の合格を待つ、<code>service_completed_successfully</code> は依存先が正常終了（終了コード 0）するまで待つ。最後のものは、マイグレーション専用のコンテナを先に走らせ切りたいときに使う。</p>
+ 元の値      比較用の文字列   先頭の符号
+ ┌────┐     ┌──────┐
+ │ 10 │ ──▶ │ "10" │ ──▶ '1' = 0x31
+ │  9 │ ──▶ │ "9"  │ ──▶ '9' = 0x39
+ │  1 │ ──▶ │ "1"  │ ──▶ '1' = 0x31
+ └────┘     └──────┘
+              │ 文字コード順に並べる
+              ▼
+ "1" &lt; "10" &lt; "9"
+              │ 並ぶのは元の値
+              ▼
+ [1, 10, 9]   ← 要素は数値のまま</pre>
+        <p>なぜ数値を数値として比べないのか。JS の配列には数値・文字列・<code>null</code>・オブジェクトが混ざって入りうる。数値と文字列の間に自然な大小は無いが、どの値も文字列には変換できる。「全部文字列にして比べる」は、型を問わず必ず結果を出せる規則として選ばれた、と考えると筋が通る。その代償として、全部が数値の配列でも文字列の規則で並べられる。なお <code>undefined</code> だけは例外で、比較せずに末尾へ集められる。</p>
       </section>
 
       <div class="analogy">
         <div class="box-title">🍱 たとえるなら</div>
-        <p>飲食店の開店準備に似ている。短い <code>depends_on</code> は「店長が出勤したらお客を通す」という段取りで、店長が厨房に入った瞬間に客が入ってくる。まだ火も入っていない。healthcheck は「試しに 1 品作って出せたら開店」という基準を店側が決めることに当たる。出勤したかどうかは外から見えるが、料理を出せるかどうかは店の中の人にしか判定できない。</p>
+        <p>図書館の書架に並ぶ「第 10 巻」「第 9 巻」「第 1 巻」を、背表紙の文字を左から 1 文字ずつ見て五十音・数字の順に並べる司書のようなものだ。司書は中身が何巻かを数として理解していない。背表紙の 1 文字目が「1」なら「10」も「1」も同じ棚に入る。本そのものは並べ替えられるが、判断材料は背表紙の文字列だけである。巻数として並べたければ「数として読め」という指示書（比較関数）を渡す必要がある。</p>
       </div>
 
       <section class="body-section">
-        <h3>healthcheck の設定値で待ち時間と判定の厳しさが決まる</h3>
-        <p>最初に書くべきは <code>test</code> と、待ち始めの間隔を決める <code>start_period</code> / <code>start_interval</code> である。Postgres なら次のように書く。</p>
-        <pre class="code">services:
-  db:
-    image: postgres:17
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
-      interval: 10s
-      start_period: 30s
-      start_interval: 1s
-      retries: 5
-  app:
-    depends_on:
-      db:
-        condition: service_healthy
-        restart: true</pre>
-        <p><code>interval</code> を省略すると既定の 30 秒になる。DB が 3 秒で立ち上がっても次の検査まで healthy にならないので、アプリの起動が数十秒単位で遅れることがある。<code>start_period</code>（既定 0 秒）を設定すると、その期間中の失敗は <code>retries</code> に数えられず、検査は <code>start_interval</code>（既定 5 秒、Docker Engine 25.0 以降）の間隔で回る。「起動直後は細かく見て、落ち着いたら間隔を空ける」という形にできるわけだ。<code>timeout</code>（既定 30 秒）を超えた検査は失敗扱いになり、<code>retries</code>（既定 3）回連続で失敗すると unhealthy になる。</p>
-        <p><code>test</code> の中身にも落とし穴がある。<code>pg_isready</code> はホストを指定しないと Unix ソケットに問い合わせるため、初回初期化中の一時サーバーに対して成功してしまう可能性がある。一時サーバーは Unix ソケットでしか待ち受けないので、<code>-h 127.0.0.1</code> を付けて TCP で確かめれば、アプリと同じ経路が開いたかどうかを判定できる。判定コマンドは「アプリが実際に使う経路」で成功するものを選ぶ。</p>
-        <p>依存先が unhealthy のままだと、Compose は <code>dependency failed to start: container ... is unhealthy</code> のようなエラーで依存元の起動を諦める。また <code>restart: true</code> を付けると、<code>docker compose restart db</code> のような明示的な Compose 操作で DB が再起動・更新されたとき、アプリも一緒に再起動して接続を張り直す。CI で「全部 healthy になってから次のステップへ」と待ちたい場合は <code>docker compose up --wait</code> が使える。</p>
+        <h3>比較関数は「負・0・正」を返す約束</h3>
+        <p>比較関数を渡すと、<code>sort()</code> は文字列化をやめて、2 つの要素 <code>a</code>・<code>b</code> をその関数に渡して判断する。MDN の定義では、戻り値が負なら <code>a</code> が前、正なら <code>a</code> が後ろ、0 か <code>NaN</code> なら同じ順位とみなす。数値の昇順なら <code>a - b</code> の符号がそのままこの約束に合う。</p>
+        <pre class="code">const prices = [1000, 200, 30];
+prices.sort((a, b) =&gt; a - b); // [30, 200, 1000] 昇順
+prices.sort((a, b) =&gt; b - a); // [1000, 200, 30] 降順
+
+// オブジェクトの配列ならキーを取り出して比べる
+items.sort((a, b) =&gt; a.price - b.price);</pre>
+        <p>よくある書き間違いが <code>(a, b) =&gt; a &gt; b</code> である。真偽値は数値に変換されて <code>true</code> が 1、<code>false</code> が 0 になるので、この関数は負の値を一度も返さない。「<code>a</code> を前に」という指示が出せないため、比較の向きによって答えが食い違う。MDN は同じ形の <code>(a, b) =&gt; (a &gt; b ? 1 : 0)</code> を例に挙げ、V8（Chrome・Node.js）と JavaScriptCore（Safari）では配列がまったく並べ替えられず、SpiderMonkey（Firefox）では昇順に並ぶと書いている。同じコードがブラウザごとに違う結果を返すので、手元の確認だけでは見逃しやすい。</p>
+        <p>MDN は比較関数が満たすべき条件として、同じ入力には同じ結果を返すこと、<code>a</code> と <code>b</code> を入れ替えたら符号が反転すること、A&lt;B かつ B&lt;C なら A&lt;C になることなどを挙げている。並べ替えのアルゴリズムはこれらを前提に「この区間はもう比べなくてよい」と判断して比較の回数を減らしているので、前提が崩れると途中の判断が食い違い、結果は実装次第になる。V8 の解説記事も、一貫しない比較関数は並べ替え対象の配列を書き換えるような予期しない副作用を起こしうると述べている。</p>
       </section>
 
       <section class="body-section">
-        <h3>それでもアプリ側の再接続は省略できない</h3>
-        <p><code>service_healthy</code> が保証するのは、アプリを起動する瞬間に一度判定が通ったことだけである。その後 DB がメモリ不足で再起動したり、ネットワークが一瞬切れたりしても、Compose はアプリを止めてくれない。<code>restart: true</code> が反応するのも、Compose 自身が DB を再起動した場合に限られる。</p>
-        <p>本番の Kubernetes に持っていくと、この差がもっと表に出る。Deployment 同士の起動順を指定するフィールドは無く、アプリと DB は別々のタイミングで起動・再起動される。起動時に接続を数回リトライする、プールが切れた接続を作り直す、といったアプリ側の作りが前提になる。<code>depends_on</code> と healthcheck はローカル開発の「初回で落ちる」を消すための道具であり、DB が落ちても回復できるかはアプリ側のリトライで決まる。</p>
+        <h3>並べ替えは元の配列を書き換え、同順位の順序は保たれる</h3>
+        <p><code>sort()</code> は新しい配列を作らず、受け取った配列そのものを並べ替えて同じ参照を返す（in-place）。<code>const sorted = items.sort(...)</code> と書くと <code>sorted</code> と <code>items</code> は同一の配列で、元の並びは失われる。React の state や props の配列に直接 <code>sort()</code> をかけると、参照が変わらないので再描画が起きなかったり、他の画面の並びまで変わったりする。元を残したいときは <code>toSorted()</code> を使うか、<code>[...items].sort(...)</code> のようにコピーしてから並べる。</p>
+        <p>もう一つの性質が安定性である。安定ソートとは、比較関数が 0 を返した要素どうしの元の順序を保つ並べ替えのことだ。MDN によると、ECMAScript 2019 から仕様が <code>sort()</code> に安定性を求めるようになった。V8 は v7.0（Chrome 70）で、それまでの QuickSort（要素数 10 未満は挿入ソート）から安定な TimSort に切り替えている。これにより「日付順に並べてから、カテゴリ順で並べ直す」と、同じカテゴリの中では日付順が残る。古い実行環境を対象にする場合はこの保証が無い。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>文字列を「人間の感覚」で並べたいとき</h3>
+        <p>既定の比較はコード単位の順なので、文字列でも人間の期待とずれる。大文字は小文字より符号が小さいので <code>"Banana"</code> は <code>"apple"</code> より前に来るし、<code>"file10.txt"</code> は <code>"file2.txt"</code> より前に来る。日本語は読み仮名ではなく文字コードの順になる。</p>
+        <p>言語の慣習に沿った比較には <code>Intl.Collator</code>（または <code>localeCompare</code>）を使う。<code>numeric</code> オプションは MDN で既定が <code>false</code> とされ、<code>true</code> にすると文字列中の数字の並びを数として比べて <code>"1" &lt; "2" &lt; "10"</code> になる。<code>sensitivity</code> を <code>"base"</code> にすると <code>a</code> と <code>A</code>、<code>a</code> と <code>á</code> を同じとみなす。指定しないと並べ替え用途では <code>"variant"</code> が既定で、大文字小文字やアクセントの違いも区別する。</p>
+        <pre class="code">const c = new Intl.Collator("ja", { numeric: true });
+["file10.txt", "file2.txt", "file1.txt"].sort(c.compare);
+// ["file1.txt", "file2.txt", "file10.txt"]</pre>
+        <p>MDN の <code>localeCompare</code> のページは、大きな配列を並べるときは比較のたびに <code>localeCompare</code> を呼ぶのではなく、<code>Intl.Collator</code> を 1 つ作ってその <code>compare</code> を使い回すよう勧めている。言語や <code>numeric</code> などの設定を Collator の生成時に一度だけ確定させ、比較ごとに組み立て直さずに済む作りになっているからである。</p>
       </section>
 
       <div class="practical">
         <div class="box-title">💼 実務でどう出会うか</div>
-        <p>典型は「README どおりに <code>docker compose up</code> したら 1 回目だけ落ちる」というオンボーディングの事故と、CI でテストの最初の数件だけが接続エラーになる不安定さである。どちらも DB ボリュームが空の初回起動で起きやすい。<code>sleep 10</code> を挟む対処は、遅い CI マシンでは足りず速い手元では無駄に待つので、healthcheck と <code>condition: service_healthy</code> に置き換える。マイグレーションを専用サービスに切り出しているなら、アプリ側に <code>condition: service_completed_successfully</code> を付けると「スキーマが揃ってから起動」まで表現できる。</p>
+        <p>典型は、ID・価格・スコアの配列を <code>sort()</code> だけで並べ、テストデータが 1 桁だったため本番で初めて崩れるケースだ。ESLint の <code>@typescript-eslint/require-array-sort-compare</code> ルールを有効にすると、比較関数の無い <code>sort()</code> をレビュー前に検出できる。もう一つは、API レスポンスの配列や React の state を直接 <code>sort()</code> して、別の場所で使っている同じ配列の並びまで変えてしまうケースである。ファイル名やバージョン文字列（<code>v1.10</code> と <code>v1.9</code>）の一覧を並べる画面では、<code>Intl.Collator</code> の <code>numeric</code> を最初から使っておくと、項目が 10 個を超えた日に並びが崩れない。</p>
       </div>
 
       <div class="hands-on">
         <div class="box-title">⌨️ 手を動かす（5 分）</div>
-        <p>短い <code>depends_on</code> だけの構成で、DB の初回初期化中に接続して失敗する様子を再現する。アプリ役には同じ Postgres イメージの <code>psql</code> を使う。</p>
-        <pre class="code">mkdir -p /tmp/dep-demo &amp;&amp; cd /tmp/dep-demo
-cat &gt; compose.yaml &lt;&lt;'YAML'
-services:
-  db:
-    image: postgres:17
-    environment:
-      POSTGRES_PASSWORD: pass
-  app:
-    image: postgres:17
-    depends_on: [db]
-    environment:
-      PGPASSWORD: pass
-    command: psql -h db -U postgres -c "select 'connected'"
-YAML
-docker compose up app; docker compose down -v</pre>
-        <p>初回はイメージの取得後、<code>app</code> が <code>Connection refused</code> などの接続エラーで終了するはずだ。次に healthcheck を足して、同じことをやり直す。</p>
-        <pre class="code">cat &gt; compose.yaml &lt;&lt;'YAML'
-services:
-  db:
-    image: postgres:17
-    environment:
-      POSTGRES_PASSWORD: pass
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
-      start_period: 30s
-      start_interval: 1s
-  app:
-    image: postgres:17
-    depends_on:
-      db:
-        condition: service_healthy
-    environment:
-      PGPASSWORD: pass
-    command: psql -h db -U postgres -c "select 'connected'"
-YAML
-docker compose up app; docker compose down -v</pre>
-        <p>今度は <code>db</code> が healthy になるまで <code>app</code> の起動が保留され、<code>connected</code> が表示される。別ターミナルで <code>docker compose ps</code> を叩くと、待っている間の db の STATUS に <code>health: starting</code> が出ているのを確認できる。</p>
+        <p>Node.js で、既定の並び・正しい比較関数・真偽値を返す比較関数・<code>numeric</code> 付きの文字列比較を並べて確かめる。</p>
+        <pre class="code">node -e '
+const nums = [10, 9, 1, 200, 30];
+console.log("default :", [...nums].sort());
+console.log("a - b   :", [...nums].sort((a, b) =&gt; a - b));
+console.log("a &gt; b   :", [3, 1, 4, 1, 5, 9].sort((a, b) =&gt; a &gt; b));
+console.log("typeof  :", typeof [...nums].sort()[0]);
+const files = ["file10.txt", "file2.txt", "file1.txt"];
+console.log("str     :", [...files].sort());
+const c = new Intl.Collator("ja", { numeric: true });
+console.log("numeric :", [...files].sort(c.compare));
+const orig = [3, 2, 1]; const s = orig.sort();
+console.log("same ref:", s === orig, orig);
+'</pre>
+        <p><code>default</code> は <code>[1, 10, 200, 30, 9]</code> のように 1 文字目基準で並び、<code>typeof</code> は <code>number</code> のままのはずだ。<code>a &gt; b</code> の行は、MDN の記述どおりなら V8 では <code>[3, 1, 4, 1, 5, 9]</code> が並べ替えられずに出てくる。最後の行は <code>true</code> となり、<code>sort()</code> が元の配列そのものを書き換えたことが分かる。</p>
       </div>
 
       <div class="misconceptions">
         <div class="box-title">🙅 よくある誤解</div>
         <ul>
-          <li><span class="wrong">depends_on を書けば DB が使える状態になってからアプリが起動する</span> — 短い書き方が待つのはコンテナの起動までで、接続を受け付けるかは待たない。待たせるには healthcheck と <code>condition: service_healthy</code> の組が要る。</li>
-          <li><span class="wrong">healthcheck を書けば、DB が落ちたときにアプリも面倒を見てもらえる</span> — <code>service_healthy</code> は起動時の 1 回きりの関門である。起動後の DB 障害からの回復は、アプリ側の再接続・リトライで担う。</li>
-          <li><span class="wrong">ポートが開いたら準備完了とみなせば十分</span> — Postgres の初期化中のように、ポート以外の経路だけ開いている状態や、listen していても中身が揃っていない状態がある。判定はアプリが使う経路と操作で行う。</li>
+          <li><span class="wrong">数値だけの配列なら <code>sort()</code> は数値順に並べてくれる</span> — 中身の型を見て比較方法を変えることはしない。比較関数が無ければ、全部が数値でも文字列にして文字コード順に比べる。1 桁の値だけなら偶然正しく見えるだけである。</li>
+          <li><span class="wrong"><code>(a, b) =&gt; a &gt; b</code> で昇順になる</span> — 真偽値は 1 か 0 にしかならず負を返せないため、比較関数の約束を満たさない。結果はエンジン依存で、V8 では並べ替えが起きないことがある。<code>a - b</code> か、負・0・正を明示的に返す関数を使う。</li>
+          <li><span class="wrong"><code>sort()</code> は並べ替えた新しい配列を返す</span> — 返り値は元の配列と同じ参照で、元の配列自体が並べ替わっている。元を残したいなら <code>toSorted()</code> かコピーしてからの <code>sort()</code> を使う。</li>
         </ul>
       </div>
 
       <div class="glossary">
         <div class="box-title">📖 用語ミニ辞典</div>
         <dl>
-          <dt>depends_on</dt><dd>Compose でサービス間の起動・停止順を宣言する設定。短い書き方は起動しか待たない。</dd>
-          <dt>healthcheck</dt><dd>コンテナ内で定期実行し、終了コード 0 / 1 で healthy かどうかを報告するコマンド。</dd>
-          <dt>service_healthy</dt><dd>依存先の healthcheck が合格するまで依存元の起動を待たせる <code>condition</code> の値。</dd>
-          <dt>start_period</dt><dd>起動直後の猶予期間。この間の検査失敗は retries に数えず、検査は start_interval 間隔で回る。</dd>
-          <dt>pg_isready</dt><dd>Postgres サーバーが接続を受け付けるかを確かめる付属コマンド。結果を終了コードで返す。</dd>
+          <dt>UTF-16 コード単位</dt><dd>JS が文字列を内部で保持する 16 ビットの数値 1 つ 1 つ。既定の <code>sort()</code> はこの値の大小で文字列を比べる。</dd>
+          <dt>比較関数（compareFn）</dt><dd>2 つの要素を受け取り、前なら負・後ろなら正・同順位なら 0 を返す関数。<code>sort()</code> に渡すと既定の文字列比較の代わりに使われる。</dd>
+          <dt>in-place</dt><dd>新しい配列を作らず、元の配列そのものを書き換える処理のやり方。<code>sort()</code> はこの方式。</dd>
+          <dt>安定ソート</dt><dd>比較結果が同じ要素どうしの元の順序を保つ並べ替え。ECMAScript 2019 以降の <code>sort()</code> に求められている。</dd>
+          <dt>Intl.Collator</dt><dd>言語の慣習に沿って文字列を比べるための組み込みオブジェクト。<code>numeric</code> で数字を数として比べられる。</dd>
         </dl>
       </div>
 
       <div class="further-reading">
         <div class="box-title">🔗 もっと深く</div>
         <ul>
-          <li><a href="https://docs.docker.com/compose/how-tos/startup-order/">Control startup and shutdown order in Compose（Docker Docs）</a> — 「running までしか待たない」の一次ソース。condition と restart: true の公式例がある。</li>
-          <li><a href="https://docs.docker.com/reference/compose-file/workload-spec/">Compose file reference: workload specification（Docker Docs）</a> — depends_on の長い書き方と healthcheck の各フィールドの正確な定義。</li>
-          <li><a href="https://docs.docker.com/reference/dockerfile/#healthcheck">Dockerfile reference: HEALTHCHECK（Docker Docs）</a> — interval / timeout / start_period / retries の既定値と状態遷移のルール。</li>
-          <li><a href="https://github.com/docker-library/docs/blob/master/postgres/README.md">postgres イメージの README（docker-library）</a> — 初期化中は接続を受け付けないこと、一時サーバーが Unix ソケットのみで待ち受けることの記述。</li>
+          <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/sort">MDN: Array.prototype.sort()</a> — 既定の文字列比較、比較関数の 5 つの条件、エンジンごとの結果の違いの実例がまとまっている。</li>
+          <li><a href="https://v8.dev/blog/array-sort">V8 blog: Getting things sorted in V8</a> — QuickSort から TimSort への移行と、一貫しない比較関数で何が起きうるかを V8 チーム自身が解説している。</li>
+          <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/Collator/Collator">MDN: Intl.Collator() constructor</a> — <code>numeric</code>・<code>sensitivity</code> など文字列の並びを調整するオプションの一覧。</li>
         </ul>
       </div>
     </article>
@@ -184,6 +157,11 @@ docker compose up app; docker compose down -v</pre>
     <!-- recent:start -->
     <section class="section recent-articles">
       <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-12-19.html">depends_on: db と書いたのに、なぜアプリは起動直後に DB 接続エラーで落ちるのか？</a></h3>
+        <div class="summary">Compose の depends_on は既定でコンテナの起動しか待たない。healthcheck の判定と condition: service_healthy で DB の準備完了を待たせる仕組みと、それでもアプリ側のリトライが要る理由。</div>
+        <div class="meta"><span class="tag tag-container">Container</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-19</span></div>
+      </div>
       <div class="card">
         <h3><a href="archive/2026-12-18.html">INSERT が失敗しただけなのに、なぜ次のレコードの ID は番号が飛ぶのか？</a></h3>
         <div class="summary">採番は並行性のためトランザクションの外で進み、ROLLBACK・一意制約違反・ON CONFLICT でも戻らない。だから ID は欠番だらけで、ID 順はコミット順とも一致しない。</div>
@@ -198,11 +176,6 @@ docker compose up app; docker compose down -v</pre>
         <h3><a href="archive/2026-12-16-2.html">家中の端末が同じ IP を名乗っているのに、なぜ返事は正しい端末に届くのか？</a></h3>
         <div class="summary">家の全端末が同じグローバル IP を共有できるのは、ルーターが送信元ポートを書き換えて変換表で返事を振り分けているからで、その表の作られ方が外から繋がらない理由と NAT ゲートウェイの 350 秒切断を生む。</div>
         <div class="meta"><span class="tag tag-network">Network</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-16</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-12-16.html">同じ map を 2 回 range しただけなのに、なぜ Go は毎回違う順番でキーを返すのか？</a></h3>
-        <div class="summary">ハッシュテーブルは挿入順を記録せず、Go 1 は map の走査順をわざと予測不能にした。Python・Ruby・JS の順序規則との違いと、順番が要るときの書き方を解説する。</div>
-        <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-16</span></div>
       </div>
       <div class="recent-more"><a href="archive/">アーカイブですべて見る →</a></div>
     </section>

@@ -6,6 +6,7 @@
 
 ## 消化済み
 
+- 2026-12-20 JS の Array.prototype.sort が比較関数なしだと数値を文字列として並べる理由（要素を文字列化し UTF-16 コード単位で比べること、要素は数値のまま返ること、undefined は末尾、比較関数の負・0・正の約束と a - b、真偽値を返す比較関数が V8/JSC では並べ替えを起こさないこと、比較関数の 5 条件、in-place と toSorted、ES2019 の安定性と V8 v7.0 の TimSort 移行、Intl.Collator の numeric と sensitivity、node で確かめる実験）（自動選定）
 - 2026-12-19 Docker Compose の depends_on がコンテナの起動しか待たない理由（running と ready の違い、公式 Postgres イメージの初期化中は接続を受け付けず一時サーバーが Unix ソケットのみで待ち受けること、healthcheck の終了コードと starting/healthy/unhealthy の遷移、condition の service_started・service_healthy・service_completed_successfully、interval 既定 30s・timeout 30s・retries 3・start_period 0s・start_interval 5s（Engine 25.0 以降）、pg_isready -h 127.0.0.1 で TCP 経路を確かめること、restart: true と up --wait、起動後の障害はアプリ側リトライで受けること、compose で接続失敗と healthy 待ちを比べる実験）（自動選定）
 - 2026-12-18 INSERT の失敗で自動採番の ID が飛ぶ理由（シーケンスと AUTO_INCREMENT カウンタはテーブルと別物であること、nextval が ROLLBACK で戻らないのは並行 INSERT をブロックしないためであること、一意制約違反と ON CONFLICT DO NOTHING でも番号が消費されること、Postgres の CACHE 既定 1 と先取りによる欠番・順序の乱れ、ID 順とコミット順のずれと WHERE id > 最大 ID 同期の取りこぼし・CDC、欠番を許さない番号はロック付きカウンタテーブルで作ること、MySQL 5.7 以前の再起動時 MAX() 再計算と 8.0 の永続化、innodb_autoinc_lock_mode 既定 2、docker の Postgres で欠番を確かめる実験）（自動選定）
 - 2026-12-17 ループ内で作ったクロージャが全部最後の値を返す理由（クロージャは値でなく変数を参照し呼ばれた時点で読むこと、Go 1.21 以前のループ変数がループ全体で 1 個だったことと v := v の意味、Go 1.22 の周回ごとの変数と 3 節形式ループの書き戻し、go.mod の go 行で切り替わること、t.Parallel サブテストが最後のケースしか検証していなかった問題、go vet loopclosure・bisect -compile=loopvar・-d=loopvar=2、JS の var と let（MDN）、Python FAQ の late binding とデフォルト引数、node と python3 で確かめる実験）（自動選定）
