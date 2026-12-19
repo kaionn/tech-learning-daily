@@ -37,7 +37,7 @@
       <div class="chip-row" id="cat-chips">
         <span class="row-label">カテゴリ</span>
         <button class="chip on" data-cat="">すべて</button>
-        <button class="chip" data-cat="container">Container <span class="chip-count">23</span></button>
+        <button class="chip" data-cat="container">Container <span class="chip-count">24</span></button>
         <button class="chip" data-cat="lang">Lang <span class="chip-count">21</span></button>
         <button class="chip" data-cat="network">Network <span class="chip-count">21</span></button>
         <button class="chip" data-cat="db">DB <span class="chip-count">20</span></button>
@@ -63,6 +63,13 @@
 
     <section class="section month" data-month="2026-12">
       <div class="section-title">2026 年 12 月 <span class="count"></span></div>
+      <div class="card" data-cat="container" data-diff="基礎"
+           data-search="depends_on: db と書いたのに、なぜアプリは起動直後に db 接続エラーで落ちるのか？ compose の depends_on は既定でコンテナの起動しか待たない。healthcheck の判定と condition: service_healthy で db の準備完了を待たせる仕組みと、それでもアプリ側のリトライが要る理由。" data-terms="depends_on / healthcheck / service_healthy / start_period / pg_isready">
+        <h3><a href="2026-12-19.html">depends_on: db と書いたのに、なぜアプリは起動直後に DB 接続エラーで落ちるのか？</a></h3>
+        <div class="summary">Compose の depends_on は既定でコンテナの起動しか待たない。healthcheck の判定と condition: service_healthy で DB の準備完了を待たせる仕組みと、それでもアプリ側のリトライが要る理由。</div>
+        <div class="term-hit"></div>
+        <div class="meta"><span class="tag tag-container">Container</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-19</span></div>
+      </div>
       <div class="card" data-cat="db" data-diff="基礎"
            data-search="insert が失敗しただけなのに、なぜ次のレコードの id は番号が飛ぶのか？ 採番は並行性のためトランザクションの外で進み、rollback・一意制約違反・on conflict でも戻らない。だから id は欠番だらけで、id 順はコミット順とも一致しない。" data-terms="シーケンス / AUTO_INCREMENT / 欠番 / CACHE（シーケンス） / CDC">
         <h3><a href="2026-12-18.html">INSERT が失敗しただけなのに、なぜ次のレコードの ID は番号が飛ぶのか？</a></h3>
