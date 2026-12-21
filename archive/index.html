@@ -39,7 +39,7 @@
         <button class="chip on" data-cat="">すべて</button>
         <button class="chip" data-cat="container">Container <span class="chip-count">24</span></button>
         <button class="chip" data-cat="lang">Lang <span class="chip-count">22</span></button>
-        <button class="chip" data-cat="network">Network <span class="chip-count">21</span></button>
+        <button class="chip" data-cat="network">Network <span class="chip-count">22</span></button>
         <button class="chip" data-cat="db">DB <span class="chip-count">20</span></button>
         <button class="chip" data-cat="security">Security <span class="chip-count">12</span></button>
         <button class="chip" data-cat="arch">Arch <span class="chip-count">10</span></button>
@@ -63,6 +63,13 @@
 
     <section class="section month" data-month="2026-12">
       <div class="section-title">2026 年 12 月 <span class="count"></span></div>
+      <div class="card" data-cat="network" data-diff="基礎"
+           data-search="resp.body.close() も書いたのに、なぜ go の http クライアントは毎回新しい tcp 接続を張るのか？ go の http.client は http/1 の本文を読み残して閉じた接続と、ホストごとのアイドル上限（既定 2 本）を超えた接続を捨てる。その 2 つの経路と、maxidleconnsperhost・httptrace での確かめ方を解説する。" data-terms="keep-alive（持続的接続） / http.Transport / アイドル接続プール / MaxIdleConnsPerHost / ドレイン（読み捨て） / httptrace">
+        <h3><a href="2026-12-21.html">resp.Body.Close() も書いたのに、なぜ Go の HTTP クライアントは毎回新しい TCP 接続を張るのか？</a></h3>
+        <div class="summary">Go の http.Client は HTTP/1 の本文を読み残して閉じた接続と、ホストごとのアイドル上限（既定 2 本）を超えた接続を捨てる。その 2 つの経路と、MaxIdleConnsPerHost・httptrace での確かめ方を解説する。</div>
+        <div class="term-hit"></div>
+        <div class="meta"><span class="tag tag-network">Network</span><span>🌿 基礎</span><span>⏱ 約 8 分</span><span>2026-12-21</span></div>
+      </div>
       <div class="card" data-cat="lang" data-diff="基礎"
            data-search="数字の配列を sort() しただけなのに、なぜ js は 10 を 9 より前に並べるのか？ 比較関数を渡さない sort() は要素を文字列にして utf-16 コード単位の順に比べるため 10 が 9 より前に来る。a - b の比較関数、真偽値を返す比較関数の落とし穴、in-place と安定性、intl.collator の numeric まで解説する。" data-terms="UTF-16 コード単位 / 比較関数（compareFn） / in-place / 安定ソート / Intl.Collator">
         <h3><a href="2026-12-20.html">数字の配列を sort() しただけなのに、なぜ JS は 10 を 9 より前に並べるのか？</a></h3>

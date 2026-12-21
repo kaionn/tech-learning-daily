@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-20T08:58:04+09:00</updated>
+  <updated>2026-12-21T09:34:56+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>resp.Body.Close() も書いたのに、なぜ Go の HTTP クライアントは毎回新しい TCP 接続を張るのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-21.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-21.html</id>
+    <updated>2026-12-21T09:34:56+09:00</updated>
+    <summary>Go の http.Client は、HTTP/1 の本文を読み残して閉じた接続と、ホストごとのアイドル上限（既定 2 本）を超えた接続を捨てる。Client を使い回し、MaxIdleConnsPerHost を並行数に合わせ、httptrace で再利用を数える。</summary>
+  </entry>
   <entry>
     <title>数字の配列を sort() しただけなのに、なぜ JS は 10 を 9 より前に並べるのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-20.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-12-08.html</id>
     <updated>2026-12-08T16:13:10+09:00</updated>
     <summary>「が」は合成済み 1 文字でも「か」＋結合用濁点でも書け、バイト比較は両者を区別する。Mac の APFS は違いを隠すが Linux や DB では表面化するので、入力境界で NFC に揃え、表記ゆれは NFKC の検索キーで吸収する。</summary>
-  </entry>
-  <entry>
-    <title>Pod を 3 台に増やしたのに、なぜ gRPC のリクエストは 1 台にしか届かないのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-07.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-12-07.html</id>
-    <updated>2026-12-07T11:44:36+09:00</updated>
-    <summary>Service は TCP 接続単位で Pod を選び、gRPC は HTTP/2 の 1 本の長寿命接続に全 RPC を載せるため負荷が 1 Pod に偏る。ヘッドレス Service と round_robin、MaxConnectionAge、L7 プロキシで散らす。</summary>
   </entry>
 </feed>

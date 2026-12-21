@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tech Learning Daily — 数字の配列を sort() しただけなのに、なぜ JS は 10 を 9 より前に並べるのか？</title>
-  <meta name="description" content="JS の sort() は比較関数を渡さないと要素を文字列に変えて文字コード順に比べるため 10 が 9 より前に来る。比較関数の約束事と、文字列の自然な並びの作り方まで解説する。">
+  <title>Tech Learning Daily — resp.Body.Close() も書いたのに、なぜ Go の HTTP クライアントは毎回新しい TCP 接続を張るのか？</title>
+  <meta name="description" content="Go の http.Client は、HTTP/1 の本文を読み残したまま閉じた接続と、ホストごとのアイドル上限 2 本を超えた接続を捨てる。読み残しと並行数の 2 点を確かめれば接続は再利用される。">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Tech Learning Daily">
-  <meta property="og:title" content="Tech Learning Daily — 数字の配列を sort() しただけなのに、なぜ JS は 10 を 9 より前に並べるのか？">
-  <meta property="og:description" content="JS の sort() は比較関数を渡さないと要素を文字列に変えて文字コード順に比べるため 10 が 9 より前に来る。比較関数の約束事と、文字列の自然な並びの作り方まで解説する。">
+  <meta property="og:title" content="Tech Learning Daily — resp.Body.Close() も書いたのに、なぜ Go の HTTP クライアントは毎回新しい TCP 接続を張るのか？">
+  <meta property="og:description" content="Go の http.Client は、HTTP/1 の本文を読み残したまま閉じた接続と、ホストごとのアイドル上限 2 本を超えた接続を捨てる。読み残しと並行数の 2 点を確かめれば接続は再利用される。">
   <meta property="og:url" content="https://tech-learn.kaion-lab.com/">
   <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -22,134 +22,188 @@
   <div class="container">
     <header>
       <h1>Tech Learning Daily</h1>
-      <div class="date">2026-12-20 (Sun) — 第 156 号</div>
+      <div class="date">2026-12-21 (Mon) — 第 157 号</div>
       <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
     </header>
 
     <article class="article">
       <div class="meta-bar">
-        <span class="tag tag-lang">Lang</span>
+        <span class="tag tag-network">Network</span>
         <span class="difficulty">🌿 基礎</span>
-        <span class="read-time">⏱ 約 7 分</span>
+        <span class="read-time">⏱ 約 8 分</span>
       </div>
-      <h2 class="article-title">数字の配列を sort() しただけなのに、なぜ JS は 10 を 9 より前に並べるのか？</h2>
-      <p class="lead">管理画面の「価格の安い順」ボタンを押したら、1,000 円の商品が 200 円より先に出てきた。コードは <code>prices.sort()</code> の 1 行で、配列には数値しか入っていない。テストデータが 1 桁の値ばかりだったので誰も気づかなかった。数値を並べるだけの関数が、なぜ桁の多い数を前に持ってくるのだろうか。</p>
+      <h2 class="article-title">resp.Body.Close() も書いたのに、なぜ Go の HTTP クライアントは毎回新しい TCP 接続を張るのか？</h2>
+      <p class="lead">外部 API を呼ぶ Go のコードには、たいてい <code>defer resp.Body.Close()</code> が書いてある。「Close すれば接続はプールに戻る」と教わったはずだ。それなのに本番で <code>ss</code> を叩くと、同じ API サーバーへの接続が <code>TIME_WAIT</code> で何百本も並び、TLS ハンドシェイクのたびにレイテンシが跳ねている。Close は書いた。では接続はどこで捨てられているのか。</p>
 
       <div class="tldr">
         <div class="box-title">🎯 3 行まとめ</div>
         <ul>
-          <li>比較関数を渡さない <code>sort()</code> は、要素をいったん文字列に変え、文字コード（UTF-16 のコード単位）の順に比べる。<code>"10"</code> は 1 文字目の <code>"1"</code> が <code>"9"</code> より小さいので前に来る。</li>
-          <li>数値として並べたいときは <code>(a, b) =&gt; a - b</code> のように「負・0・正」を返す比較関数を渡す。<code>a &gt; b</code> のように真偽値を返す関数は約束を破っており、エンジンによっては並べ替えが起きない。</li>
-          <li><code>sort()</code> は元の配列を書き換える。<code>"file10"</code> と <code>"file2"</code> のような文字列を人間の感覚で並べたいときは <code>Intl.Collator</code> の <code>numeric</code> を使う。</li>
+          <li>HTTP/1 は 1 本の接続にレスポンスが直列に流れるため、本文を読み残した接続は次のリクエストに渡せない。Go 1.26 までは本文を読み切らずに Close すると、その接続は捨てられる</li>
+          <li>本文を読み切っても、<code>http.Transport</code> がホストごとに残すアイドル接続は既定で 2 本だけだ。並行 10 本で呼べば、終わるたびに 8 本が閉じられて次の回にまた接続し直す</li>
+          <li><code>http.Client</code> を 1 つ使い回し、<code>MaxIdleConnsPerHost</code> を並行数に合わせ、<code>httptrace</code> の <code>Reused</code> で再利用されているかを数えて確かめる</li>
         </ul>
       </div>
 
       <section class="body-section">
-        <h3>既定の比較は「文字列にしてから比べる」</h3>
-        <p>MDN によると、<code>Array.prototype.sort</code> の既定の並び順は「要素を文字列に変換し、その UTF-16 コード単位の列を比べた昇順」である。コード単位とは、JS が文字列を内部で保持する 16 ビットの数値 1 つ 1 つのことで、<code>"1"</code> は 0x31、<code>"9"</code> は 0x39 になる。文字列どうしの比較は辞書と同じく 1 文字目から順に比べ、最初に違った位置で大小を決める。</p>
-        <p>だから <code>[10, 9, 1]</code> を並べると、比較の場面では <code>"10"</code>・<code>"9"</code>・<code>"1"</code> として扱われる。<code>"10"</code> と <code>"9"</code> は 1 文字目の <code>"1"</code> と <code>"9"</code> で勝負が決まり、2 文字目の <code>"0"</code> は見られもしない。結果は <code>[1, 10, 9]</code> になる。MDN の例でも <code>[1, 30, 4, 21, 100000]</code> は <code>[1, 100000, 21, 30, 4]</code> に並ぶ。</p>
-        <p>ここで一つ予想が外れる点がある。配列の中身が文字列に置き換わるように思えるが、実際は返ってくる要素は数値のままだ。文字列化は比較のためだけに行われ、並べ替えるのは元の値である。そのため <code>typeof</code> で調べても異常は見つからず、気づくきっかけは並び順だけになる。</p>
-        <pre class="diagram">[10, 9, 1].sort()
+        <h3>前提: 接続は「使い終わったら棚に戻す」もの</h3>
+        <p>HTTP/1.1 には keep-alive（持続的接続）という仕組みがある。1 回のリクエストが終わっても TCP 接続を閉じず、同じサーバーへの次のリクエストに使い回すことだ。TCP の 3-way ハンドシェイクと TLS ハンドシェイクを毎回やり直さずに済むので、特に HTTPS では 1 リクエストあたり数往復ぶんの待ち時間が消える。</p>
+        <p>Go でこの使い回しを担うのが <code>http.Transport</code> である。<code>http.Client</code> は「リダイレクトやタイムアウトを扱う外側の窓口」で、実際に接続を張り、終わった接続をしまっておくのは中の <code>Transport</code> だ。しまわれている、今は誰も使っていない接続をアイドル接続と呼び、その置き場がアイドル接続プールである。プールは <code>Transport</code> の中にあるため、リクエストのたびに <code>&amp;http.Transport{}</code> を新しく作るコードでは、そもそも戻す棚が毎回空になる。</p>
+        <p>ここまでは多くの人が知っている。問題は、<code>Client</code> を正しく使い回していても接続が棚に戻らない経路が 2 つあることだ。</p>
+      </section>
 
- 元の値      比較用の文字列   先頭の符号
- ┌────┐     ┌──────┐
- │ 10 │ ──▶ │ "10" │ ──▶ '1' = 0x31
- │  9 │ ──▶ │ "9"  │ ──▶ '9' = 0x39
- │  1 │ ──▶ │ "1"  │ ──▶ '1' = 0x31
- └────┘     └──────┘
-              │ 文字コード順に並べる
-              ▼
- "1" &lt; "10" &lt; "9"
-              │ 並ぶのは元の値
-              ▼
- [1, 10, 9]   ← 要素は数値のまま</pre>
-        <p>なぜ数値を数値として比べないのか。JS の配列には数値・文字列・<code>null</code>・オブジェクトが混ざって入りうる。数値と文字列の間に自然な大小は無いが、どの値も文字列には変換できる。「全部文字列にして比べる」は、型を問わず必ず結果を出せる規則として選ばれた、と考えると筋が通る。その代償として、全部が数値の配列でも文字列の規則で並べられる。なお <code>undefined</code> だけは例外で、比較せずに末尾へ集められる。</p>
+      <section class="body-section">
+        <h3>経路 1: 本文を読み残した接続は、次の人に渡せない</h3>
+        <p>Close は「もうこの本文は要らない」という意思表示に見える。しかし HTTP/1 の接続にとって、読まれなかった本文は消えていない。サーバーが送ったバイト列は、まだ TCP 接続の受信側に残っているか、これから届く。HTTP/1 は 1 本の接続上でレスポンスを順番に流すだけで、どこからが次のレスポンスかを示す仕切りを持たない。読み残しのある接続で次のリクエストを送ると、返ってくるのは前回の本文の続きになる。</p>
+<pre class="diagram">1 本の TCP 接続（HTTP/1）を流れるバイト列
+
+ ┌───────┬────────────┬───────┐
+ │ヘッダ1│ 本文1 1MB  │ヘッダ2│
+ └───────┴────────────┴───────┘
+  読んだ  ▲ここまでしか
+          │読んでいない
+          │
+ 次のリクエストの応答を読もうとすると
+ 本文1 の残りが先に出てくる
+  → この接続は再利用できない
+  → Transport は閉じて捨てる
+</pre>
+        <p>そのため Go 1.26 までの <code>Transport</code> は、本文が読み切られないまま Close された HTTP/1 接続を捨てていた。<code>net/http</code> のドキュメントも「本文を最後まで読み、かつ閉じなければ、keep-alive の TCP 接続は再利用されないことがある」と書いている。だから昔から、Close の前に <code>io.Copy(io.Discard, resp.Body)</code> で残りを読み捨てる（ドレインする）慣習があった。エラー時にステータスコードだけ見て本文を読まずに return するコードや、JSON デコーダーが末尾の改行を読み残すケースが、この経路に入る。</p>
+        <p>Go 公式ブログ（2026-10）によれば、Go 1.27 では <code>Transport</code> が Close された未読の HTTP/1 本文を裏で自動的に読み捨てる。上限は 50 ms または 256 KB で、<code>Connection: close</code> 付きの応答ではどうせ再利用できないため読み捨てない。つまり 1.27 以降でも、256 KB を超える本文を途中で放り出した接続は再利用されない。なお HTTP/2 は 1 本の接続を複数のストリームに分けて使うため、あるストリームの本文を読み残しても他のリクエストは同じ接続を共有でき、この問題は起きない。</p>
       </section>
 
       <div class="analogy">
         <div class="box-title">🍱 たとえるなら</div>
-        <p>図書館の書架に並ぶ「第 10 巻」「第 9 巻」「第 1 巻」を、背表紙の文字を左から 1 文字ずつ見て五十音・数字の順に並べる司書のようなものだ。司書は中身が何巻かを数として理解していない。背表紙の 1 文字目が「1」なら「10」も「1」も同じ棚に入る。本そのものは並べ替えられるが、判断材料は背表紙の文字列だけである。巻数として並べたければ「数として読め」という指示書（比較関数）を渡す必要がある。</p>
+        <p>接続は喫茶店のコップだ。客（リクエスト）が帰ると店員はコップを下げ、乾燥棚に戻して次の客に出す。ただし飲み残しの入ったコップはそのまま次の客に出せない（読み残しの本文）。そして乾燥棚には 1 種類のコップにつき 2 個ぶんの場所しかない。10 人の団体が一斉に帰ると、空のコップでも 8 個は棚に入らず割って捨て、次の団体には新品を 8 個おろすことになる。</p>
       </div>
 
       <section class="body-section">
-        <h3>比較関数は「負・0・正」を返す約束</h3>
-        <p>比較関数を渡すと、<code>sort()</code> は文字列化をやめて、2 つの要素 <code>a</code>・<code>b</code> をその関数に渡して判断する。MDN の定義では、戻り値が負なら <code>a</code> が前、正なら <code>a</code> が後ろ、0 か <code>NaN</code> なら同じ順位とみなす。数値の昇順なら <code>a - b</code> の符号がそのままこの約束に合う。</p>
-        <pre class="code">const prices = [1000, 200, 30];
-prices.sort((a, b) =&gt; a - b); // [30, 200, 1000] 昇順
-prices.sort((a, b) =&gt; b - a); // [1000, 200, 30] 降順
-
-// オブジェクトの配列ならキーを取り出して比べる
-items.sort((a, b) =&gt; a.price - b.price);</pre>
-        <p>よくある書き間違いが <code>(a, b) =&gt; a &gt; b</code> である。真偽値は数値に変換されて <code>true</code> が 1、<code>false</code> が 0 になるので、この関数は負の値を一度も返さない。「<code>a</code> を前に」という指示が出せないため、比較の向きによって答えが食い違う。MDN は同じ形の <code>(a, b) =&gt; (a &gt; b ? 1 : 0)</code> を例に挙げ、V8（Chrome・Node.js）と JavaScriptCore（Safari）では配列がまったく並べ替えられず、SpiderMonkey（Firefox）では昇順に並ぶと書いている。同じコードがブラウザごとに違う結果を返すので、手元の確認だけでは見逃しやすい。</p>
-        <p>MDN は比較関数が満たすべき条件として、同じ入力には同じ結果を返すこと、<code>a</code> と <code>b</code> を入れ替えたら符号が反転すること、A&lt;B かつ B&lt;C なら A&lt;C になることなどを挙げている。並べ替えのアルゴリズムはこれらを前提に「この区間はもう比べなくてよい」と判断して比較の回数を減らしているので、前提が崩れると途中の判断が食い違い、結果は実装次第になる。V8 の解説記事も、一貫しない比較関数は並べ替え対象の配列を書き換えるような予期しない副作用を起こしうると述べている。</p>
+        <h3>経路 2: 読み切っても、棚には 2 本しか戻らない</h3>
+        <p>本文をきちんと読み切っていても、並行してリクエストを投げると接続は増え続ける。<code>Transport</code> の <code>MaxIdleConnsPerHost</code> は「1 ホストあたり何本までアイドル接続を残すか」で、0（未設定）のときは定数 <code>DefaultMaxIdleConnsPerHost = 2</code> が使われる。<code>http.DefaultTransport</code> もこのフィールドを設定していないので、何も考えずに使えば上限は 2 本だ。</p>
+        <p>goroutine 10 本で同じ API を同時に叩くと、接続は 10 本必要になり、10 本張られる。ところがリクエストが終わって棚に戻そうとすると、2 本目までしか入らない。<code>Transport</code> は上限を超えた接続を「too many idle connections for host」として閉じる。次の 10 並行ではまた 8 本を新しく張る。閉じた側の TCP ソケットはクライアント側で <code>TIME_WAIT</code> として残るので、これを高頻度で繰り返すとエフェメラルポートを食い潰す。lead の「Close は書いたのに TIME_WAIT が並ぶ」は、たいていこの経路だ。</p>
+        <pre class="code">var client = &amp;http.Client{
+	Timeout: 10 * time.Second,
+	Transport: &amp;http.Transport{
+		MaxIdleConns:        100,
+		MaxIdleConnsPerHost: 32, // 想定する並行数に合わせる
+		IdleConnTimeout:     90 * time.Second,
+	},
+}</pre>
+        <p>関係する設定は 4 つあり、触る順に並べるとこうなる。<code>MaxIdleConnsPerHost</code> を並行数まで上げると、並行で使った接続がそのまま棚に残り、次の回で再利用される。<code>MaxIdleConns</code> は全ホスト合計のアイドル上限で、<code>DefaultTransport</code> では 100 だ。呼ぶホストが多いサービスで小さいままだと、ホスト単位の上限を上げても合計で頭打ちになる。<code>IdleConnTimeout</code> はアイドル接続を何秒で自分から閉じるかで、<code>DefaultTransport</code> では 90 秒になっている。<code>MaxConnsPerHost</code> はアイドル・使用中・接続中を合わせた本数の上限で、既定は 0（無制限）だ。これを設定すると、上限を超えたリクエストは新しい接続を張らずに空きを待つ。相手サーバーの接続数を守りたいときの栓になる。</p>
+        <p>ただし上記の例のように独自の <code>Transport</code> を一から作ると、<code>DefaultTransport</code> が持っていたプロキシ設定やダイアルのタイムアウトは引き継がれない。既定値を保ったまま 1 項目だけ変えたいなら、<code>http.DefaultTransport.(*http.Transport).Clone()</code> で複製してから書き換える方が安全である。</p>
       </section>
 
       <section class="body-section">
-        <h3>並べ替えは元の配列を書き換え、同順位の順序は保たれる</h3>
-        <p><code>sort()</code> は新しい配列を作らず、受け取った配列そのものを並べ替えて同じ参照を返す（in-place）。<code>const sorted = items.sort(...)</code> と書くと <code>sorted</code> と <code>items</code> は同一の配列で、元の並びは失われる。React の state や props の配列に直接 <code>sort()</code> をかけると、参照が変わらないので再描画が起きなかったり、他の画面の並びまで変わったりする。元を残したいときは <code>toSorted()</code> を使うか、<code>[...items].sort(...)</code> のようにコピーしてから並べる。</p>
-        <p>もう一つの性質が安定性である。安定ソートとは、比較関数が 0 を返した要素どうしの元の順序を保つ並べ替えのことだ。MDN によると、ECMAScript 2019 から仕様が <code>sort()</code> に安定性を求めるようになった。V8 は v7.0（Chrome 70）で、それまでの QuickSort（要素数 10 未満は挿入ソート）から安定な TimSort に切り替えている。これにより「日付順に並べてから、カテゴリ順で並べ直す」と、同じカテゴリの中では日付順が残る。古い実行環境を対象にする場合はこの保証が無い。</p>
-      </section>
-
-      <section class="body-section">
-        <h3>文字列を「人間の感覚」で並べたいとき</h3>
-        <p>既定の比較はコード単位の順なので、文字列でも人間の期待とずれる。大文字は小文字より符号が小さいので <code>"Banana"</code> は <code>"apple"</code> より前に来るし、<code>"file10.txt"</code> は <code>"file2.txt"</code> より前に来る。日本語は読み仮名ではなく文字コードの順になる。</p>
-        <p>言語の慣習に沿った比較には <code>Intl.Collator</code>（または <code>localeCompare</code>）を使う。<code>numeric</code> オプションは MDN で既定が <code>false</code> とされ、<code>true</code> にすると文字列中の数字の並びを数として比べて <code>"1" &lt; "2" &lt; "10"</code> になる。<code>sensitivity</code> を <code>"base"</code> にすると <code>a</code> と <code>A</code>、<code>a</code> と <code>á</code> を同じとみなす。指定しないと並べ替え用途では <code>"variant"</code> が既定で、大文字小文字やアクセントの違いも区別する。</p>
-        <pre class="code">const c = new Intl.Collator("ja", { numeric: true });
-["file10.txt", "file2.txt", "file1.txt"].sort(c.compare);
-// ["file1.txt", "file2.txt", "file10.txt"]</pre>
-        <p>MDN の <code>localeCompare</code> のページは、大きな配列を並べるときは比較のたびに <code>localeCompare</code> を呼ぶのではなく、<code>Intl.Collator</code> を 1 つ作ってその <code>compare</code> を使い回すよう勧めている。言語や <code>numeric</code> などの設定を Collator の生成時に一度だけ確定させ、比較ごとに組み立て直さずに済む作りになっているからである。</p>
+        <h3>再利用されているかは数えて確かめる</h3>
+        <p>接続が再利用されたかどうかは、ログやメトリクスを眺めても見えにくい。<code>net/http/httptrace</code> はリクエストの各段階にフックを差し込む標準パッケージで、接続を取得した瞬間に呼ばれる <code>GotConn</code> フックが <code>GotConnInfo</code> を受け取る。その <code>Reused</code> フィールドが「この接続は以前に別のリクエストで使われたか」を示す。<code>Reused</code> が false の回数を数えれば、新規に張った接続の本数がそのまま分かる。</p>
+        <p>本番で疑わしいときの手順は、まず <code>Client</code> と <code>Transport</code> がプロセスで 1 つかを確かめる。次に、エラー分岐を含めて本文を読まずに return する箇所がないかを見る。最後に、同一ホストへの並行数と <code>MaxIdleConnsPerHost</code> を比べる。並行数が上限を超えているなら、上限を上げるか <code>MaxConnsPerHost</code> で並行数そのものを抑えるかを選ぶ。</p>
       </section>
 
       <div class="practical">
         <div class="box-title">💼 実務でどう出会うか</div>
-        <p>典型は、ID・価格・スコアの配列を <code>sort()</code> だけで並べ、テストデータが 1 桁だったため本番で初めて崩れるケースだ。ESLint の <code>@typescript-eslint/require-array-sort-compare</code> ルールを有効にすると、比較関数の無い <code>sort()</code> をレビュー前に検出できる。もう一つは、API レスポンスの配列や React の state を直接 <code>sort()</code> して、別の場所で使っている同じ配列の並びまで変えてしまうケースである。ファイル名やバージョン文字列（<code>v1.10</code> と <code>v1.9</code>）の一覧を並べる画面では、<code>Intl.Collator</code> の <code>numeric</code> を最初から使っておくと、項目が 10 個を超えた日に並びが崩れない。</p>
+        <p>典型は「外部 API 連携のレイテンシが、並行数を上げた途端に悪化する」ケースだ。並行 2 本までは接続が使い回されて速いが、ワーカーを 20 に増やすと毎回 18 本が TLS ハンドシェイクからやり直しになり、p99 が跳ねる。サーバー側から見ると新規接続数が急増し、レート制限や接続数上限に引っかかることもある。もう 1 つは、ヘルスチェックや Webhook 送信で 4xx/5xx のとき本文を読まずに return しているコードだ。失敗が続く時間帯だけ接続が捨てられ、障害時に負荷がさらに上がる。なお <code>Client.Timeout</code> は 0 だと「タイムアウトなし」なので、使い回す Client を作るときに一緒に決めておく。</p>
       </div>
 
       <div class="hands-on">
         <div class="box-title">⌨️ 手を動かす（5 分）</div>
-        <p>Node.js で、既定の並び・正しい比較関数・真偽値を返す比較関数・<code>numeric</code> 付きの文字列比較を並べて確かめる。</p>
-        <pre class="code">node -e '
-const nums = [10, 9, 1, 200, 30];
-console.log("default :", [...nums].sort());
-console.log("a - b   :", [...nums].sort((a, b) =&gt; a - b));
-console.log("a &gt; b   :", [3, 1, 4, 1, 5, 9].sort((a, b) =&gt; a &gt; b));
-console.log("typeof  :", typeof [...nums].sort()[0]);
-const files = ["file10.txt", "file2.txt", "file1.txt"];
-console.log("str     :", [...files].sort());
-const c = new Intl.Collator("ja", { numeric: true });
-console.log("numeric :", [...files].sort(c.compare));
-const orig = [3, 2, 1]; const s = orig.sort();
-console.log("same ref:", s === orig, orig);
-'</pre>
-        <p><code>default</code> は <code>[1, 10, 200, 30, 9]</code> のように 1 文字目基準で並び、<code>typeof</code> は <code>number</code> のままのはずだ。<code>a &gt; b</code> の行は、MDN の記述どおりなら V8 では <code>[3, 1, 4, 1, 5, 9]</code> が並べ替えられずに出てくる。最後の行は <code>true</code> となり、<code>sort()</code> が元の配列そのものを書き換えたことが分かる。</p>
+        <p>ローカルに 1 MB を返すテストサーバーを立て、「読まずに Close」「読み切って Close」「並行 10 本 × 5 回」で、新しく張られた接続の本数を数える。Go が入っていれば <code>main.go</code> に保存して実行できる。</p>
+        <pre class="code">mkdir -p /tmp/reuse &amp;&amp; cd /tmp/reuse
+cat &gt; main.go &lt;&lt;'EOF'
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httptrace"
+	"strings"
+	"sync"
+	"sync/atomic"
+)
+
+func main() {
+	srv := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			io.WriteString(w, strings.Repeat("x", 1&lt;&lt;20)) // 1MB
+		}))
+	defer srv.Close()
+
+	var newConns atomic.Int64
+	trace := &amp;httptrace.ClientTrace{
+		GotConn: func(i httptrace.GotConnInfo) {
+			if !i.Reused {
+				newConns.Add(1)
+			}
+		},
+	}
+	get := func(c *http.Client, readAll bool) {
+		req, _ := http.NewRequest("GET", srv.URL, nil)
+		req = req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
+		resp, err := c.Do(req)
+		if err != nil {
+			panic(err)
+		}
+		if readAll {
+			io.Copy(io.Discard, resp.Body)
+		}
+		resp.Body.Close()
+	}
+
+	for _, readAll := range []bool{false, true} {
+		newConns.Store(0)
+		c := &amp;http.Client{Transport: &amp;http.Transport{}}
+		for i := 0; i &lt; 10; i++ {
+			get(c, readAll)
+		}
+		fmt.Printf("逐次10回 readAll=%v: 新規接続 %d\n", readAll, newConns.Load())
+	}
+
+	for _, perHost := range []int{0, 10} {
+		newConns.Store(0)
+		c := &amp;http.Client{Transport: &amp;http.Transport{MaxIdleConnsPerHost: perHost}}
+		for round := 0; round &lt; 5; round++ {
+			var wg sync.WaitGroup
+			for i := 0; i &lt; 10; i++ {
+				wg.Add(1)
+				go func() { defer wg.Done(); get(c, true) }()
+			}
+			wg.Wait()
+		}
+		fmt.Printf("並行10×5回 MaxIdleConnsPerHost=%d: 新規接続 %d\n", perHost, newConns.Load())
+	}
+}
+EOF
+go run main.go</pre>
+        <p>Go 1.26 で実行すると、逐次で読まずに Close した場合は 10 回すべてが新規接続になり、読み切った場合は最初の 1 本だけになる。並行 10 本 × 5 回では、既定（上限 2 本）だと新規接続が数十本に膨らみ、<code>MaxIdleConnsPerHost=10</code> では 10 本以下で済む（並行の結果はタイミングで揺れ、早く終わった接続が同じ回の中で使い回されると 10 本を下回る）。本文が 1 MB あるので、Go 1.27 の自動ドレイン（上限 256 KB）があっても「読まずに Close」は再利用されないはずだ。<code>1&lt;&lt;20</code> を <code>1&lt;&lt;10</code>（1 KB）に変えると、その差も観察できる。</p>
       </div>
 
       <div class="misconceptions">
         <div class="box-title">🙅 よくある誤解</div>
         <ul>
-          <li><span class="wrong">数値だけの配列なら <code>sort()</code> は数値順に並べてくれる</span> — 中身の型を見て比較方法を変えることはしない。比較関数が無ければ、全部が数値でも文字列にして文字コード順に比べる。1 桁の値だけなら偶然正しく見えるだけである。</li>
-          <li><span class="wrong"><code>(a, b) =&gt; a &gt; b</code> で昇順になる</span> — 真偽値は 1 か 0 にしかならず負を返せないため、比較関数の約束を満たさない。結果はエンジン依存で、V8 では並べ替えが起きないことがある。<code>a - b</code> か、負・0・正を明示的に返す関数を使う。</li>
-          <li><span class="wrong"><code>sort()</code> は並べ替えた新しい配列を返す</span> — 返り値は元の配列と同じ参照で、元の配列自体が並べ替わっている。元を残したいなら <code>toSorted()</code> かコピーしてからの <code>sort()</code> を使う。</li>
+          <li><span class="wrong"><code>resp.Body.Close()</code> さえ書けば、接続は必ずプールに戻る</span> — Go 1.26 までは、HTTP/1 の本文を読み切らずに Close した接続は捨てられる。1.27 の自動ドレインも 50 ms / 256 KB までで、それを超える読み残しは捨てられる。さらに読み切っても、アイドル上限を超えた分は閉じられる</li>
+          <li><span class="wrong"><code>DefaultTransport</code> は十分なプールを持っている</span> — 全ホスト合計の <code>MaxIdleConns</code> は 100 だが、ホストあたりの <code>MaxIdleConnsPerHost</code> は未設定で既定の 2 本になる。同じ API を並行で叩くサービスでは、2 本しか残らない</li>
+          <li><span class="wrong">HTTP/2 でも本文を読み捨てないと接続が無駄になる</span> — HTTP/2 は 1 本の接続を複数ストリームで共有するため、あるストリームの読み残しは他のリクエストを妨げない。読み捨ての慣習が必要なのは HTTP/1 の接続である</li>
         </ul>
       </div>
 
       <div class="glossary">
         <div class="box-title">📖 用語ミニ辞典</div>
         <dl>
-          <dt>UTF-16 コード単位</dt><dd>JS が文字列を内部で保持する 16 ビットの数値 1 つ 1 つ。既定の <code>sort()</code> はこの値の大小で文字列を比べる。</dd>
-          <dt>比較関数（compareFn）</dt><dd>2 つの要素を受け取り、前なら負・後ろなら正・同順位なら 0 を返す関数。<code>sort()</code> に渡すと既定の文字列比較の代わりに使われる。</dd>
-          <dt>in-place</dt><dd>新しい配列を作らず、元の配列そのものを書き換える処理のやり方。<code>sort()</code> はこの方式。</dd>
-          <dt>安定ソート</dt><dd>比較結果が同じ要素どうしの元の順序を保つ並べ替え。ECMAScript 2019 以降の <code>sort()</code> に求められている。</dd>
-          <dt>Intl.Collator</dt><dd>言語の慣習に沿って文字列を比べるための組み込みオブジェクト。<code>numeric</code> で数字を数として比べられる。</dd>
+          <dt>keep-alive（持続的接続）</dt><dd>HTTP のリクエストが終わっても TCP 接続を閉じず、次のリクエストに使い回す仕組み。TCP の keep-alive パケットとは別物</dd>
+          <dt>http.Transport</dt><dd>Go で実際に接続を張り、アイドル接続をプールして使い回す部品。<code>http.Client</code> の中に入っている</dd>
+          <dt>アイドル接続プール</dt><dd>今は使われていない keep-alive 接続の置き場。<code>Transport</code> ごとに 1 つある</dd>
+          <dt>MaxIdleConnsPerHost</dt><dd>1 ホストあたりに残すアイドル接続の上限。0 なら既定の 2 本で、超えた接続は閉じられる</dd>
+          <dt>ドレイン（読み捨て）</dt><dd>不要な本文を最後まで読んで捨て、接続を次のレスポンスの先頭にそろえること</dd>
+          <dt>httptrace</dt><dd>HTTP クライアントのリクエスト各段階にフックを差し込む標準パッケージ。<code>GotConnInfo.Reused</code> で再利用の有無が分かる</dd>
         </dl>
       </div>
 
       <div class="further-reading">
         <div class="box-title">🔗 もっと深く</div>
         <ul>
-          <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/sort">MDN: Array.prototype.sort()</a> — 既定の文字列比較、比較関数の 5 つの条件、エンジンごとの結果の違いの実例がまとまっている。</li>
-          <li><a href="https://v8.dev/blog/array-sort">V8 blog: Getting things sorted in V8</a> — QuickSort から TimSort への移行と、一貫しない比較関数で何が起きうるかを V8 チーム自身が解説している。</li>
-          <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/Collator/Collator">MDN: Intl.Collator() constructor</a> — <code>numeric</code>・<code>sensitivity</code> など文字列の並びを調整するオプションの一覧。</li>
+          <li><a href="https://go.dev/blog/http-connection-reuse">Better HTTP/1 connection reuse（The Go Blog）</a> — Go 1.26 までに読み残しで接続が捨てられた理由と、1.27 の自動ドレイン（50 ms / 256 KB）の設計を Go チーム自身が解説している</li>
+          <li><a href="https://pkg.go.dev/net/http#Transport">net/http: type Transport</a> — <code>MaxIdleConnsPerHost</code>・<code>MaxConnsPerHost</code>・<code>IdleConnTimeout</code> の正確な定義と <code>DefaultTransport</code> の値を確かめられる</li>
+          <li><a href="https://pkg.go.dev/net/http/httptrace#GotConnInfo">net/http/httptrace: type GotConnInfo</a> — <code>Reused</code>・<code>WasIdle</code>・<code>IdleTime</code> の意味。本番の計測コードを書くときの一次資料</li>
         </ul>
       </div>
     </article>
@@ -157,6 +211,11 @@ console.log("same ref:", s === orig, orig);
     <!-- recent:start -->
     <section class="section recent-articles">
       <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-12-20.html">数字の配列を sort() しただけなのに、なぜ JS は 10 を 9 より前に並べるのか？</a></h3>
+        <div class="summary">比較関数を渡さない sort() は要素を文字列にして UTF-16 コード単位の順に比べるため 10 が 9 より前に来る。a - b の比較関数、真偽値を返す比較関数の落とし穴、in-place と安定性、Intl.Collator の numeric まで解説する。</div>
+        <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-20</span></div>
+      </div>
       <div class="card">
         <h3><a href="archive/2026-12-19.html">depends_on: db と書いたのに、なぜアプリは起動直後に DB 接続エラーで落ちるのか？</a></h3>
         <div class="summary">Compose の depends_on は既定でコンテナの起動しか待たない。healthcheck の判定と condition: service_healthy で DB の準備完了を待たせる仕組みと、それでもアプリ側のリトライが要る理由。</div>
@@ -171,11 +230,6 @@ console.log("same ref:", s === orig, orig);
         <h3><a href="archive/2026-12-17.html">ループの中で 3 つの関数を作ったのに、なぜ 3 つとも最後の値を返すのか？</a></h3>
         <div class="summary">クロージャは値でなく変数を捕まえるので、ループ変数が 1 個だと全員が最終値を読む。Go 1.22 と JS の let は周回ごとに変数を作って解決した。</div>
         <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-17</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-12-16-2.html">家中の端末が同じ IP を名乗っているのに、なぜ返事は正しい端末に届くのか？</a></h3>
-        <div class="summary">家の全端末が同じグローバル IP を共有できるのは、ルーターが送信元ポートを書き換えて変換表で返事を振り分けているからで、その表の作られ方が外から繋がらない理由と NAT ゲートウェイの 350 秒切断を生む。</div>
-        <div class="meta"><span class="tag tag-network">Network</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-16</span></div>
       </div>
       <div class="recent-more"><a href="archive/">アーカイブですべて見る →</a></div>
     </section>
