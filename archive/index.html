@@ -38,7 +38,7 @@
         <span class="row-label">カテゴリ</span>
         <button class="chip on" data-cat="">すべて</button>
         <button class="chip" data-cat="container">Container <span class="chip-count">24</span></button>
-        <button class="chip" data-cat="lang">Lang <span class="chip-count">22</span></button>
+        <button class="chip" data-cat="lang">Lang <span class="chip-count">23</span></button>
         <button class="chip" data-cat="network">Network <span class="chip-count">22</span></button>
         <button class="chip" data-cat="db">DB <span class="chip-count">20</span></button>
         <button class="chip" data-cat="security">Security <span class="chip-count">12</span></button>
@@ -63,6 +63,13 @@
 
     <section class="section month" data-month="2026-12">
       <div class="section-title">2026 年 12 月 <span class="count"></span></div>
+      <div class="card" data-cat="lang" data-diff="基礎"
+           data-search="db の id は 9007199254740993 なのに、なぜ画面に出る id は末尾がずれるのか？ js の number は倍精度浮動小数点数なので、json.parse は 2^53 を超える整数 id を黙って丸める。snowflake 型 id が境界を超える理由と、go の string タグ・usenumber・context.source での対策を解説する。" data-terms="倍精度浮動小数点数（IEEE 754 binary64） / Number.MAX_SAFE_INTEGER / Snowflake 型 ID / BigInt / reviver の context.source / json.Number">
+        <h3><a href="2026-12-22.html">DB の ID は 9007199254740993 なのに、なぜ画面に出る ID は末尾がずれるのか？</a></h3>
+        <div class="summary">JS の number は倍精度浮動小数点数なので、JSON.parse は 2^53 を超える整数 ID を黙って丸める。Snowflake 型 ID が境界を超える理由と、Go の string タグ・UseNumber・context.source での対策を解説する。</div>
+        <div class="term-hit"></div>
+        <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-22</span></div>
+      </div>
       <div class="card" data-cat="network" data-diff="基礎"
            data-search="resp.body.close() も書いたのに、なぜ go の http クライアントは毎回新しい tcp 接続を張るのか？ go の http.client は http/1 の本文を読み残して閉じた接続と、ホストごとのアイドル上限（既定 2 本）を超えた接続を捨てる。その 2 つの経路と、maxidleconnsperhost・httptrace での確かめ方を解説する。" data-terms="keep-alive（持続的接続） / http.Transport / アイドル接続プール / MaxIdleConnsPerHost / ドレイン（読み捨て） / httptrace">
         <h3><a href="2026-12-21.html">resp.Body.Close() も書いたのに、なぜ Go の HTTP クライアントは毎回新しい TCP 接続を張るのか？</a></h3>

@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — DB の ID は 9007199254740993 なのに、なぜ画面に出る ID は末尾がずれるのか？</title>
+  <meta name="description" content="JS は JSON の数値を倍精度浮動小数点に丸めるため、2^53 を超える整数 ID は別の値に変わる。大きな ID は文字列で受け渡す。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — DB の ID は 9007199254740993 なのに、なぜ画面に出る ID は末尾がずれるのか？">
+  <meta property="og:description" content="JS は JSON の数値を倍精度浮動小数点に丸めるため、2^53 を超える整数 ID は別の値に変わる。大きな ID は文字列で受け渡す。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-22.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-22 (Tue) — 第 158 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-lang">Lang</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">DB の ID は 9007199254740993 なのに、なぜ画面に出る ID は末尾がずれるのか？</h2>
+      <p class="lead">API のレスポンスを curl で見ると <code>"id": 9007199254740993</code> と正しく返っている。ところがフロントで <code>fetch</code> して詳細ページへのリンクを作ると、URL は <code>.../9007199254740992</code> になって 404 が返る。サーバーも DB も正しいのに、ID の末尾はどこでずれたのだろうか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>JS の <code>number</code> は 64 bit の倍精度浮動小数点数で、すべての整数を正確に表せるのは ±(2<sup>53</sup>−1) までだ。</li>
+          <li><code>JSON.parse</code> は数値を <code>number</code> に変換するので、それを超える ID は読み込んだ時点で近い値に丸められる。エラーは出ない。</li>
+          <li>Snowflake 型の 64 bit ID は基準時刻から 1 か月足らずでこの境界を超える。API では ID を文字列で渡すのが定石だ。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>JSON の仕様は桁数を制限していない</h3>
+        <p>JSON の仕様（RFC 8259）は数値の桁数に上限を設けていない。<code>{"id":9007199254740993}</code> は正しい JSON であり、DB の <code>bigint</code>（64 bit 符号付き整数）から Rails や Go がこの文字列を書き出す段階では 1 桁も狂っていない。curl で見えた値が正しかったのはそのためだ。</p>
+        <p>ただし RFC 8259 の 6 章は、数値の範囲と精度は実装が決めてよいとしたうえで、こう注意している。IEEE 754 の倍精度（binary64）を使う実装は広く普及しているので、<strong>[−(2<sup>53</sup>)+1, (2<sup>53</sup>)−1] の範囲の整数なら</strong>実装をまたいで同じ値として読める。裏を返せば、この範囲の外の整数は受け取る側によって値が変わりうる。ずれが起きたのは書き出しではなく、ブラウザでの読み込みだ。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>倍精度浮動小数点が整数を数えられる範囲</h3>
+        <p>JS の <code>number</code> 型は整数専用の表現を持たず、すべての数を<strong>倍精度浮動小数点数</strong>（64 bit を符号 1 bit・指数 11 bit・仮数 52 bit に分けて数を表す形式）で持つ。有効数字にあたる仮数は、52 bit に暗黙の先頭 1 bit を足した 53 bit ぶんしかない。そのため 2<sup>53</sup> = 9007199254740992 までは全整数を 1 刻みで表せるが、そこから 2<sup>54</sup> までは表せる値の間隔が 2 になり、奇数は表現できない。</p>
+        <pre class="diagram">DB (bigint)    9007199254740993
+     │  64 bit 整数として正確
+     ▼
+API の JSON    {"id":9007199254740993}
+     │  ただの文字列なので正確
+     ▼
+JSON.parse     double に変換
+     │  2^53 超は偶数しか表せない
+     ▼
+JS の number   9007199254740992
+               └─ 近い偶数に丸まる</pre>
+        <p><code>JSON.parse</code> は数値リテラルを読むと、最も近い表現可能な <code>number</code> に丸めて返す。9007199254740993 の両隣で表せるのは …992 と …994 で、距離が同じときは仮数の末尾が偶数になる側を選ぶ規則により …992 になる。例外も警告も出ないので、ずれた値がそのまま URL や比較に使われる。この境界は <code>Number.MAX_SAFE_INTEGER</code>（9007199254740991）として定義されており、<code>Number.isSafeInteger(x)</code> で範囲内かを判定できる。</p>
+        <p>0.1 + 0.2 が 0.3 にならない問題と根は同じだが、被害の出方が違う。小数の誤差は表示桁を丸めれば見えなくなることが多い。整数 ID の丸めは別のレコードを指す値を作るので、404 や別レコードの更新として表に出る。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>16 桁までしか表示できない電卓に、17 桁の伝票番号を打ち込むようなものだ。紙の伝票（JSON の文字列）には正しい番号が書いてあるが、電卓（<code>number</code>）に入れた時点で桁が収まらず、近い数に置き換わる。電卓はエラーを出さないので、置き換わったことに誰も気づかない。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>連番 ID では起きず、Snowflake ID ではすぐ起きる</h3>
+        <p>Postgres の <code>bigserial</code> のように 1 から数える連番なら、9007199254740991 に届くことはまずない。この問題が実務で現れるのは、<strong>Snowflake 型 ID</strong>（タイムスタンプ・マシン番号・連番を 1 つの 64 bit 整数に詰めた ID）を使うときだ。ここで素朴な予想は外れる。「桁あふれは何年も運用して ID が育ってからの話」に思えるが、実際は違う。</p>
+        <pre class="code">Discord の Snowflake（64 bit）
+bit 63..22  タイムスタンプ（ms, 42 bit）
+bit 21..0   worker / process / 連番</pre>
+        <p>Discord の仕様ではタイムスタンプが下位 22 bit より上に入るので、ID の値はおおよそ「基準時刻からの経過ミリ秒 × 2<sup>22</sup>」になる。2<sup>53</sup> ÷ 2<sup>22</sup> = 2<sup>31</sup> ミリ秒は約 24.9 日だから、基準時刻から 1 か月足らずで、新しく作られる ID はすべて JS で正確に読めない範囲に入る。Discord の API ドキュメントが「Snowflake は HTTP API では常に文字列で返す」と明記しているのはこのためだ。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>境界を越える前に文字列にする</h3>
+        <p>JS 側でいくら工夫しても、<code>JSON.parse</code> が値を丸めた後では元の値は戻らない。対策の基本は、サーバーが ID を JSON の<strong>文字列</strong>として書き出すことだ。Go なら struct タグに <code>string</code> オプションを付けると、整数フィールドが文字列として出入りする。</p>
+        <pre class="code">type User struct {
+    ID int64 `json:"id,string"`
+}
+// Marshal   → {"id":"9007199254740993"}
+// Unmarshal ← "9007199254740993" を int64 に</pre>
+        <p>受け取る側が Go でも落とし穴がある。<code>int64</code> のフィールドへ <code>Unmarshal</code> すれば正確に読めるが、<code>map[string]any</code> に読み込むと <code>encoding/json</code> は数値を <code>float64</code> にするので、JS と同じ丸めが起きる。型の決まっていない JSON を扱うなら <code>Decoder.UseNumber()</code> を呼ぶ。数値が元の文字列を保った <code>json.Number</code> として入るので、必要な箇所で <code>Int64()</code> に変換できる。</p>
+        <p>JS 側で数値のまま届く JSON を読むしかない場合は、<code>JSON.parse</code> の reviver（キーごとに値を差し替えられるコールバック）が第 3 引数で受け取る <code>context.source</code> を使う。これは丸める前の元の文字列なので、<code>BigInt(context.source)</code> で正確な値になる。ただし比較的新しく追加された機能なので、実行環境の対応を確かめてから使う。また <code>BigInt</code> はそのままでは <code>JSON.stringify</code> できず <code>TypeError</code> になるため、送り返すときは文字列に直す。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>典型は、Snowflake 型 ID を採用した自社 API や外部サービスの API を TypeScript から呼ぶ場面だ。型定義に <code>id: number</code> と書いても実行時の丸めは防げない。テスト用の小さな ID では再現しないので、本番データで初めて 404 やレコード取り違えとして現れる。ID の生成方式を変えるときは、API の JSON で ID を文字列にすることも同時に決めておく。ログ解析の <code>jq</code> は 1.7 以降で数値リテラルの桁を保つようになったが、算術演算をすると精度が落ちうると変更履歴に書かれている。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>同じ JSON を Node・Ruby・jq で読み、どこで丸めが起きるかを比べる。Node の 3 行目は <code>context.source</code> で元の桁を取り出す。</p>
+        <pre class="code">echo '{"id":9007199254740993}' &gt; /tmp/id.json
+
+node -e 'const s=require("fs").readFileSync("/tmp/id.json","utf8");
+console.log(JSON.parse(s).id);
+console.log(Number.isSafeInteger(9007199254740993));
+console.log(JSON.parse(s,(k,v,c)=&gt;k==="id"?BigInt(c.source):v).id)'
+
+ruby -rjson -e 'p JSON.parse(File.read("/tmp/id.json"))["id"]'
+
+jq '.id, .id + 0' /tmp/id.json</pre>
+        <p>Node は 1 行目で <code>9007199254740992</code>、2 行目で <code>false</code>、3 行目で <code>9007199254740993n</code> を出すはずだ。Ruby は JSON の整数を任意精度の <code>Integer</code> で読むので …993 のまま出る。jq 1.7 以降では <code>.id</code> は …993 のまま、<code>.id + 0</code> は …992 になり、桁が保たれるのは値を加工しない間だけだと分かる。手元の Node が古く 3 行目で <code>c</code> が undefined のエラーになる場合は、<code>context.source</code> に未対応の版である。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">DB のカラムを bigint にしたから ID の桁は安全だ</span> — bigint は DB とサーバーの間で正確なだけで、JSON を <code>number</code> で読むクライアントでは ±(2<sup>53</sup>−1) を超えた時点で丸められる。経路上の最も狭い型が上限を決める。</li>
+          <li><span class="wrong">TypeScript で <code>id: number</code> と型を付ければ値は守られる</span> — 型注釈は実行時の変換に関与しない。<code>JSON.parse</code> が丸めた値に型が付くだけなので、ID は <code>string</code> として定義し、サーバーも文字列で返す。</li>
+          <li><span class="wrong">丸めが起きれば例外や警告が出るはずだ</span> — 範囲外の整数は近い表現可能な値に黙って置き換わる。気づける場所は <code>Number.isSafeInteger</code> での明示的な判定くらいだ。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>倍精度浮動小数点数（IEEE 754 binary64）</dt><dd>64 bit を符号・指数 11 bit・仮数 52 bit に分けて数を表す形式。JS の <code>number</code> の実体。</dd>
+          <dt>Number.MAX_SAFE_INTEGER</dt><dd>JS の <code>number</code> で整数を正確に表せる上限 2<sup>53</sup>−1（9007199254740991）。</dd>
+          <dt>Snowflake 型 ID</dt><dd>タイムスタンプ・マシン番号・連番を 1 つの 64 bit 整数に詰めた ID。生成直後から値が大きい。</dd>
+          <dt>BigInt</dt><dd>任意の大きさの整数を正確に扱う JS の型。<code>9007199254740993n</code> のように書く。そのままでは <code>JSON.stringify</code> できない。</dd>
+          <dt>reviver の context.source</dt><dd><code>JSON.parse</code> のコールバックが受け取る、丸める前の元の JSON 文字列。プリミティブ値にだけ付く。</dd>
+          <dt>json.Number</dt><dd>Go の <code>encoding/json</code> で数値リテラルを文字列のまま保持する型。<code>Decoder.UseNumber()</code> で使われる。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://www.rfc-editor.org/rfc/rfc8259#section-6">RFC 8259 Section 6: Numbers</a> — 相互運用できる整数の範囲を JSON の仕様がどう書いているかを確かめられる。</li>
+          <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/parse">MDN: JSON.parse()</a> — reviver の <code>context.source</code> で大きな数を BigInt に戻す例が載っている。</li>
+          <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number/MAX_SAFE_INTEGER">MDN: Number.MAX_SAFE_INTEGER</a> — 2<sup>53</sup>−1 が上限になる理由と、上限を超えた比較が壊れる例。</li>
+          <li><a href="https://docs.discord.com/developers/reference">Discord Developer Docs: API Reference（Snowflakes）</a> — 64 bit ID のビット構成と、文字列で返す理由が書かれた実例。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>
