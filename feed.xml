@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-22T11:48:19+09:00</updated>
+  <updated>2026-12-23T10:32:12+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>ジョブを 1 件ずつ取り出しているのに、なぜ 2 つのワーカーが同じジョブを処理するのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-23.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-23.html</id>
+    <updated>2026-12-23T10:32:12+09:00</updated>
+    <summary>普通の SELECT はロックを取らないため、SELECT と UPDATE の隙間で 2 つのワーカーが同じジョブを掴む。FOR UPDATE は順番待ちを生み、SKIP LOCKED ならロック中の行を飛ばして並列に取り出せる。</summary>
+  </entry>
   <entry>
     <title>DB の ID は 9007199254740993 なのに、なぜ画面に出る ID は末尾がずれるのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-22.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-12-10.html</id>
     <updated>2026-12-10T18:51:45+09:00</updated>
     <summary>CSP の script-src は正規のインライン script と XSS で注入されたものを HTML から区別できないため全部止める。&apos;unsafe-inline&apos; ではなく応答ごとの nonce や hash で自分の script にだけ印を付けて通す。</summary>
-  </entry>
-  <entry>
-    <title>reset --hard で消したはずなのに、なぜ git のコミットは reflog から戻せるのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-09.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-12-09.html</id>
-    <updated>2026-12-09T14:59:45+09:00</updated>
-    <summary>reset --hard が動かすのはブランチの名札だけでコミット本体は残り、名札の移動記録 reflog から旧位置を拾えば戻せる。ただし reflog はローカル専用で期限があり、未コミットの変更は対象外。</summary>
   </entry>
 </feed>

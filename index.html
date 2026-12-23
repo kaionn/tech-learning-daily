@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tech Learning Daily — DB の ID は 9007199254740993 なのに、なぜ画面に出る ID は末尾がずれるのか？</title>
-  <meta name="description" content="JS は JSON の数値を倍精度浮動小数点に丸めるため、2^53 を超える整数 ID は別の値に変わる。大きな ID は文字列で受け渡す。">
+  <title>Tech Learning Daily — ジョブを 1 件ずつ取り出しているのに、なぜ 2 つのワーカーが同じジョブを処理するのか？</title>
+  <meta name="description" content="SELECT と UPDATE の隙間で 2 つのワーカーが同じジョブを掴む。FOR UPDATE は二重取りを防ぐが待ち行列を作り、SKIP LOCKED はロック中の行を飛ばして並列に取り出せる。">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Tech Learning Daily">
-  <meta property="og:title" content="Tech Learning Daily — DB の ID は 9007199254740993 なのに、なぜ画面に出る ID は末尾がずれるのか？">
-  <meta property="og:description" content="JS は JSON の数値を倍精度浮動小数点に丸めるため、2^53 を超える整数 ID は別の値に変わる。大きな ID は文字列で受け渡す。">
+  <meta property="og:title" content="Tech Learning Daily — ジョブを 1 件ずつ取り出しているのに、なぜ 2 つのワーカーが同じジョブを処理するのか？">
+  <meta property="og:description" content="SELECT と UPDATE の隙間で 2 つのワーカーが同じジョブを掴む。FOR UPDATE は二重取りを防ぐが待ち行列を作り、SKIP LOCKED はロック中の行を飛ばして並列に取り出せる。">
   <meta property="og:url" content="https://tech-learn.kaion-lab.com/">
   <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -22,127 +22,144 @@
   <div class="container">
     <header>
       <h1>Tech Learning Daily</h1>
-      <div class="date">2026-12-22 (Tue) — 第 158 号</div>
+      <div class="date">2026-12-23 (Wed) — 第 159 号</div>
       <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
     </header>
 
     <article class="article">
       <div class="meta-bar">
-        <span class="tag tag-lang">Lang</span>
+        <span class="tag tag-db">DB</span>
         <span class="difficulty">🌿 基礎</span>
         <span class="read-time">⏱ 約 7 分</span>
       </div>
-      <h2 class="article-title">DB の ID は 9007199254740993 なのに、なぜ画面に出る ID は末尾がずれるのか？</h2>
-      <p class="lead">API のレスポンスを curl で見ると <code>"id": 9007199254740993</code> と正しく返っている。ところがフロントで <code>fetch</code> して詳細ページへのリンクを作ると、URL は <code>.../9007199254740992</code> になって 404 が返る。サーバーも DB も正しいのに、ID の末尾はどこでずれたのだろうか。</p>
+      <h2 class="article-title">ジョブを 1 件ずつ取り出しているのに、なぜ 2 つのワーカーが同じジョブを処理するのか？</h2>
+      <p class="lead">Redis を増やしたくないので、<code>jobs</code> テーブルに <code>status</code> 列を作って DB をキュー代わりにした。ワーカーは「<code>pending</code> の行を 1 件 SELECT して、<code>running</code> に UPDATE する」だけだ。ところがワーカーを 2 台に増やした翌日、同じメールが 2 通届いたという問い合わせが来る。コードは 1 件ずつしか取っていないのに、なぜ同じ行を 2 台が掴めたのだろうか。</p>
 
       <div class="tldr">
         <div class="box-title">🎯 3 行まとめ</div>
         <ul>
-          <li>JS の <code>number</code> は 64 bit の倍精度浮動小数点数で、すべての整数を正確に表せるのは ±(2<sup>53</sup>−1) までだ。</li>
-          <li><code>JSON.parse</code> は数値を <code>number</code> に変換するので、それを超える ID は読み込んだ時点で近い値に丸められる。エラーは出ない。</li>
-          <li>Snowflake 型の 64 bit ID は基準時刻から 1 か月足らずでこの境界を超える。API では ID を文字列で渡すのが定石だ。</li>
+          <li>普通の <code>SELECT</code> はロックを取らないので、SELECT から UPDATE までの隙間に別のワーカーが同じ行を読める。トランザクションで囲んでも既定の READ COMMITTED ではこの隙間は消えない。</li>
+          <li><code>SELECT ... FOR UPDATE</code> は行ロックで二重取りを防ぐが、他のワーカーは先頭の行の前で待たされ、ワーカーを増やしても順番待ちになる。</li>
+          <li><code>FOR UPDATE SKIP LOCKED</code> はロック中の行を飛ばして次の行を返すので、ワーカーが互いを待たずに別々のジョブを取れる。Rails の Solid Queue もこの句で取り出している。</li>
         </ul>
       </div>
 
       <section class="body-section">
-        <h3>JSON の仕様は桁数を制限していない</h3>
-        <p>JSON の仕様（RFC 8259）は数値の桁数に上限を設けていない。<code>{"id":9007199254740993}</code> は正しい JSON であり、DB の <code>bigint</code>（64 bit 符号付き整数）から Rails や Go がこの文字列を書き出す段階では 1 桁も狂っていない。curl で見えた値が正しかったのはそのためだ。</p>
-        <p>ただし RFC 8259 の 6 章は、数値の範囲と精度は実装が決めてよいとしたうえで、こう注意している。IEEE 754 の倍精度（binary64）を使う実装は広く普及しているので、<strong>[−(2<sup>53</sup>)+1, (2<sup>53</sup>)−1] の範囲の整数なら</strong>実装をまたいで同じ値として読める。裏を返せば、この範囲の外の整数は受け取る側によって値が変わりうる。ずれが起きたのは書き出しではなく、ブラウザでの読み込みだ。</p>
+        <h3>SELECT と UPDATE の間には隙間がある</h3>
+        <p>素朴なワーカーは 2 つの文でジョブを取る。1 文目で <code>SELECT id FROM jobs WHERE status = 'pending' ORDER BY id LIMIT 1</code> を実行し、返ってきた id に対して 2 文目で <code>UPDATE jobs SET status = 'running' WHERE id = ...</code> を実行する。このとき 1 文目の SELECT は行を読むだけで、他人がその行を読むことを何も妨げない。</p>
+        <p>そのため 2 台のワーカーがほぼ同時に 1 文目を実行すると、両方とも同じ「最も古い pending の行」を受け取る。両者がそれぞれ UPDATE を発行し、両方とも成功し、両方とも同じメールを送る。このように「確認してから行動する」2 手の間に他者が割り込める競合を <strong>check-then-act 競合</strong>と呼ぶ。</p>
+        <pre class="diagram">ワーカー A          jobs        ワーカー B
+    │                │               │
+    │─ SELECT ──────▶│               │
+    │◀── id=1 ───────│               │
+    │                │◀─── SELECT ───│
+    │                │──── id=1 ────▶│
+    │─ UPDATE id=1 ─▶│               │
+    │                │◀ UPDATE id=1 ─│
+    ▼                                ▼
+  メール送信                     メール送信
+   （同じジョブを 2 回処理）</pre>
+        <p>「全体を <code>BEGIN</code> 〜 <code>COMMIT</code> で囲めば防げる」と思える。しかし PostgreSQL の既定の分離レベルである <strong>READ COMMITTED</strong>（各文がその時点でコミット済みのデータを読む分離レベル）では、普通の SELECT はトランザクションの中でもロックを取らない。トランザクションは「途中で失敗したら全部取り消す」ことは保証するが、「自分が読んだ行を他人に読ませない」ことは保証しない。</p>
       </section>
 
       <section class="body-section">
-        <h3>倍精度浮動小数点が整数を数えられる範囲</h3>
-        <p>JS の <code>number</code> 型は整数専用の表現を持たず、すべての数を<strong>倍精度浮動小数点数</strong>（64 bit を符号 1 bit・指数 11 bit・仮数 52 bit に分けて数を表す形式）で持つ。有効数字にあたる仮数は、52 bit に暗黙の先頭 1 bit を足した 53 bit ぶんしかない。そのため 2<sup>53</sup> = 9007199254740992 までは全整数を 1 刻みで表せるが、そこから 2<sup>54</sup> までは表せる値の間隔が 2 になり、奇数は表現できない。</p>
-        <pre class="diagram">DB (bigint)    9007199254740993
-     │  64 bit 整数として正確
-     ▼
-API の JSON    {"id":9007199254740993}
-     │  ただの文字列なので正確
-     ▼
-JSON.parse     double に変換
-     │  2^53 超は偶数しか表せない
-     ▼
-JS の number   9007199254740992
-               └─ 近い偶数に丸まる</pre>
-        <p><code>JSON.parse</code> は数値リテラルを読むと、最も近い表現可能な <code>number</code> に丸めて返す。9007199254740993 の両隣で表せるのは …992 と …994 で、距離が同じときは仮数の末尾が偶数になる側を選ぶ規則により …992 になる。例外も警告も出ないので、ずれた値がそのまま URL や比較に使われる。この境界は <code>Number.MAX_SAFE_INTEGER</code>（9007199254740991）として定義されており、<code>Number.isSafeInteger(x)</code> で範囲内かを判定できる。</p>
-        <p>0.1 + 0.2 が 0.3 にならない問題と根は同じだが、被害の出方が違う。小数の誤差は表示桁を丸めれば見えなくなることが多い。整数 ID の丸めは別のレコードを指す値を作るので、404 や別レコードの更新として表に出る。</p>
+        <h3>FOR UPDATE で二重取りは消える。代わりに行列ができる</h3>
+        <p>読んだ時点で行を押さえるには、SELECT の末尾に <code>FOR UPDATE</code> を付ける。これは読んだ行に<strong>行ロック</strong>（その行を更新・ロックしようとする他のトランザクションを、自分がコミットかロールバックするまで待たせる印）を掛ける句である。</p>
+        <pre class="code">BEGIN;
+SELECT id FROM jobs
+ WHERE status = 'pending'
+ ORDER BY id
+ LIMIT 1
+ FOR UPDATE;
+UPDATE jobs SET status = 'running' WHERE id = 1;
+COMMIT;</pre>
+        <p>ワーカー B が同じ行に <code>FOR UPDATE</code> を掛けようとすると、A がコミットするまで待たされる。PostgreSQL のドキュメントによれば、READ COMMITTED で待たされた側は、先行トランザクションのコミット後に更新後の行で <code>WHERE</code> 条件を評価し直す。A が <code>status</code> を <code>running</code> にしていれば条件を満たさなくなるので、B はその行を受け取らない。これで二重取りは消える。</p>
+        <p>問題は待ち時間である。全ワーカーが「最も古い pending の行」を狙うので、ロックの取り合いは常に同じ 1 行で起きる。A がメール送信まで同じトランザクションの中で行っていれば、B も C も A の処理が終わるまで先頭の行の前で止まる。ワーカーを 10 台に増やしても、取り出しは 1 台ずつの順番待ちになる。</p>
+        <p>待たずにすぐ諦める選択肢として <code>NOWAIT</code> もある。こちらはロック中の行に当たった瞬間にエラーを返す。待ちは消えるが、ワーカーは「エラーを受けて取り直す」ループを回すことになり、先頭の行を巡る取り合い自体は残る。</p>
       </section>
 
       <div class="analogy">
         <div class="box-title">🍱 たとえるなら</div>
-        <p>16 桁までしか表示できない電卓に、17 桁の伝票番号を打ち込むようなものだ。紙の伝票（JSON の文字列）には正しい番号が書いてあるが、電卓（<code>number</code>）に入れた時点で桁が収まらず、近い数に置き換わる。電卓はエラーを出さないので、置き換わったことに誰も気づかない。</p>
+        <p>壁のボードに貼られた依頼の付箋を、何人かで片付ける場面に似ている。FOR UPDATE は「一番上の付箋に誰かが手を掛けていたら、その人が終わるまで後ろで待つ」というルールだ。SKIP LOCKED は「誰かが手を掛けている付箋は見なかったことにして、その下の付箋を取る」というルールである。どちらも同じ付箋を 2 人が持っていくことはないが、後者なら誰も立ち止まらない。</p>
       </div>
 
       <section class="body-section">
-        <h3>連番 ID では起きず、Snowflake ID ではすぐ起きる</h3>
-        <p>Postgres の <code>bigserial</code> のように 1 から数える連番なら、9007199254740991 に届くことはまずない。この問題が実務で現れるのは、<strong>Snowflake 型 ID</strong>（タイムスタンプ・マシン番号・連番を 1 つの 64 bit 整数に詰めた ID）を使うときだ。ここで素朴な予想は外れる。「桁あふれは何年も運用して ID が育ってからの話」に思えるが、実際は違う。</p>
-        <pre class="code">Discord の Snowflake（64 bit）
-bit 63..22  タイムスタンプ（ms, 42 bit）
-bit 21..0   worker / process / 連番</pre>
-        <p>Discord の仕様ではタイムスタンプが下位 22 bit より上に入るので、ID の値はおおよそ「基準時刻からの経過ミリ秒 × 2<sup>22</sup>」になる。2<sup>53</sup> ÷ 2<sup>22</sup> = 2<sup>31</sup> ミリ秒は約 24.9 日だから、基準時刻から 1 か月足らずで、新しく作られる ID はすべて JS で正確に読めない範囲に入る。Discord の API ドキュメントが「Snowflake は HTTP API では常に文字列で返す」と明記しているのはこのためだ。</p>
+        <h3>SKIP LOCKED は「ロック中の行は無かったことにする」</h3>
+        <p><code>FOR UPDATE SKIP LOCKED</code> は、すぐにロックできない行を結果から外して読み進める。A が行 1 をロックしている間に B が同じ SELECT を実行すると、B は待たずに行 2 を受け取ってロックする。PostgreSQL は 9.5 でこの句を追加し、MySQL 8.0 のマニュアルにも <code>FOR UPDATE</code> / <code>FOR SHARE</code> の選択肢として載っている。</p>
+        <pre class="code">SELECT id FROM jobs
+ WHERE status = 'pending'
+ ORDER BY id
+ LIMIT 1
+ FOR UPDATE SKIP LOCKED;</pre>
+        <p>この句には代償がある。両 DB のドキュメントは、ロック中の行を飛ばした結果は「一貫しないデータの見え方」になるため一般的な処理には向かず、キューのようなテーブルを複数の消費者が取り合う場面でロック競合を避けるために使える、と明記している。たとえば <code>SELECT count(*) ... FOR UPDATE SKIP LOCKED</code> で残件数を数えると、その瞬間に誰かが処理中の行は数に入らない。「どれか 1 件もらえれば良い」キューだから、見えない行があっても困らないのである。</p>
+        <p>なお <code>LIMIT</code> と組み合わせた場合、PostgreSQL は返す件数が揃った時点でロックを取るのをやめる。<code>LIMIT 10</code> なら最大 10 行だけがロックされ、テーブル全体を押さえることはない。ワーカーがまとめて数件ずつ取り出す設計でも、この性質で他のワーカーの取り分が残る。</p>
       </section>
 
       <section class="body-section">
-        <h3>境界を越える前に文字列にする</h3>
-        <p>JS 側でいくら工夫しても、<code>JSON.parse</code> が値を丸めた後では元の値は戻らない。対策の基本は、サーバーが ID を JSON の<strong>文字列</strong>として書き出すことだ。Go なら struct タグに <code>string</code> オプションを付けると、整数フィールドが文字列として出入りする。</p>
-        <pre class="code">type User struct {
-    ID int64 `json:"id,string"`
-}
-// Marshal   → {"id":"9007199254740993"}
-// Unmarshal ← "9007199254740993" を int64 に</pre>
-        <p>受け取る側が Go でも落とし穴がある。<code>int64</code> のフィールドへ <code>Unmarshal</code> すれば正確に読めるが、<code>map[string]any</code> に読み込むと <code>encoding/json</code> は数値を <code>float64</code> にするので、JS と同じ丸めが起きる。型の決まっていない JSON を扱うなら <code>Decoder.UseNumber()</code> を呼ぶ。数値が元の文字列を保った <code>json.Number</code> として入るので、必要な箇所で <code>Int64()</code> に変換できる。</p>
-        <p>JS 側で数値のまま届く JSON を読むしかない場合は、<code>JSON.parse</code> の reviver（キーごとに値を差し替えられるコールバック）が第 3 引数で受け取る <code>context.source</code> を使う。これは丸める前の元の文字列なので、<code>BigInt(context.source)</code> で正確な値になる。ただし比較的新しく追加された機能なので、実行環境の対応を確かめてから使う。また <code>BigInt</code> はそのままでは <code>JSON.stringify</code> できず <code>TypeError</code> になるため、送り返すときは文字列に直す。</p>
+        <h3>ロックを握ったまま処理するか、印を付けてすぐ離すか</h3>
+        <p>SKIP LOCKED で取った後の書き方は 2 通りある。1 つ目は、ロックを握ったままトランザクション内でジョブを処理し、最後に行を削除してコミットする方式だ。ワーカーのプロセスが落ちると DB 接続が切れてトランザクションがロールバックされ、ロックが外れた行は自動で次のワーカーに拾われる。ただしジョブの処理時間だけトランザクションが開きっぱなしになり、長いトランザクションは不要行を片付ける VACUUM の妨げになる。</p>
+        <p>2 つ目は、取り出した行に <code>running</code> などの印を付けてすぐコミットし、処理はトランザクションの外で行う方式である。ロックの保持は一瞬で済むが、ワーカーが処理途中で落ちると印だけが残り、誰も拾わない「宙に浮いたジョブ」になる。そこで生存確認の仕組みが別に要る。</p>
+        <p>Solid Queue は後者の考え方で、プロセスが定期的に<strong>ハートビート</strong>（「まだ生きている」と DB に書き込む定期信号）を送る。README によれば間隔の既定は 60 秒で、最後のハートビートから既定 5 分で死亡とみなし、そのプロセスが掴んでいたジョブを失敗として記録する。自動で再実行しないのは、途中まで副作用を起こしたジョブを黙って再実行すると、それ自体が二重処理になりうるからである。</p>
       </section>
 
       <div class="practical">
         <div class="box-title">💼 実務でどう出会うか</div>
-        <p>典型は、Snowflake 型 ID を採用した自社 API や外部サービスの API を TypeScript から呼ぶ場面だ。型定義に <code>id: number</code> と書いても実行時の丸めは防げない。テスト用の小さな ID では再現しないので、本番データで初めて 404 やレコード取り違えとして現れる。ID の生成方式を変えるときは、API の JSON で ID を文字列にすることも同時に決めておく。ログ解析の <code>jq</code> は 1.7 以降で数値リテラルの桁を保つようになったが、算術演算をすると精度が落ちうると変更履歴に書かれている。</p>
+        <p>Rails 8 で既定のジョブバックエンドになった Solid Queue は、取り出しに <code>FOR UPDATE SKIP LOCKED</code> を使っている。自作のバッチで「未処理の行を拾って処理する」コードを書くときも同じ競合が起きるので、ワーカーを 2 台以上にする前に取り出しの SQL を確認する。Solid Queue の README は、SKIP LOCKED を持たない古い DB（PostgreSQL 9.5 未満、MySQL 8 未満、MariaDB 10.6 未満）ではポーリング時にロック待ちが起きうると注意している。SKIP LOCKED を使っていても、ジョブ自体は「同じジョブが 2 回届いても結果が変わらない」冪等な作りにしておくと、ワーカー障害時の再実行に耐えられる。</p>
       </div>
 
       <div class="hands-on">
         <div class="box-title">⌨️ 手を動かす（5 分）</div>
-        <p>同じ JSON を Node・Ruby・jq で読み、どこで丸めが起きるかを比べる。Node の 3 行目は <code>context.source</code> で元の桁を取り出す。</p>
-        <pre class="code">echo '{"id":9007199254740993}' &gt; /tmp/id.json
+        <p>PostgreSQL をコンテナで起動し、2 つのターミナルから同じジョブを取り合って、<code>FOR UPDATE</code> の待ちと <code>SKIP LOCKED</code> の追い越しを見比べる。まず準備（起動直後は数秒待ってから 2 行目を実行する）。</p>
+        <pre class="code">docker run -d --name q -e POSTGRES_PASSWORD=pw postgres:17
+docker exec -it q psql -U postgres -c "CREATE TABLE jobs(id int PRIMARY KEY, status text); INSERT INTO jobs SELECT g, 'pending' FROM generate_series(1,3) g;"
 
-node -e 'const s=require("fs").readFileSync("/tmp/id.json","utf8");
-console.log(JSON.parse(s).id);
-console.log(Number.isSafeInteger(9007199254740993));
-console.log(JSON.parse(s,(k,v,c)=&gt;k==="id"?BigInt(c.source):v).id)'
+# ターミナル A
+docker exec -it q psql -U postgres
+BEGIN;
+SELECT id FROM jobs WHERE status = 'pending' ORDER BY id LIMIT 1 FOR UPDATE;
 
-ruby -rjson -e 'p JSON.parse(File.read("/tmp/id.json"))["id"]'
+# ターミナル B
+docker exec -it q psql -U postgres
+BEGIN;
+SELECT id FROM jobs WHERE status = 'pending' ORDER BY id LIMIT 1 FOR UPDATE;
+-- ここで止まる。Ctrl+C で中断してから:
+ROLLBACK;
+BEGIN;
+SELECT id FROM jobs WHERE status = 'pending' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED;
 
-jq '.id, .id + 0' /tmp/id.json</pre>
-        <p>Node は 1 行目で <code>9007199254740992</code>、2 行目で <code>false</code>、3 行目で <code>9007199254740993n</code> を出すはずだ。Ruby は JSON の整数を任意精度の <code>Integer</code> で読むので …993 のまま出る。jq 1.7 以降では <code>.id</code> は …993 のまま、<code>.id + 0</code> は …992 になり、桁が保たれるのは値を加工しない間だけだと分かる。手元の Node が古く 3 行目で <code>c</code> が undefined のエラーになる場合は、<code>context.source</code> に未対応の版である。</p>
+# 後片付け
+docker rm -f q</pre>
+        <p>A は <code>id = 1</code> を受け取る。B の最初の SELECT は A が <code>COMMIT</code> か <code>ROLLBACK</code> するまで返ってこない。SKIP LOCKED を付けた SELECT は即座に <code>id = 2</code> を返す。続けて A で <code>ROLLBACK;</code> してから B で同じ SKIP LOCKED の SELECT をもう一度実行すると、ロックが外れた <code>id = 1</code> が返ってくる。</p>
       </div>
 
       <div class="misconceptions">
         <div class="box-title">🙅 よくある誤解</div>
         <ul>
-          <li><span class="wrong">DB のカラムを bigint にしたから ID の桁は安全だ</span> — bigint は DB とサーバーの間で正確なだけで、JSON を <code>number</code> で読むクライアントでは ±(2<sup>53</sup>−1) を超えた時点で丸められる。経路上の最も狭い型が上限を決める。</li>
-          <li><span class="wrong">TypeScript で <code>id: number</code> と型を付ければ値は守られる</span> — 型注釈は実行時の変換に関与しない。<code>JSON.parse</code> が丸めた値に型が付くだけなので、ID は <code>string</code> として定義し、サーバーも文字列で返す。</li>
-          <li><span class="wrong">丸めが起きれば例外や警告が出るはずだ</span> — 範囲外の整数は近い表現可能な値に黙って置き換わる。気づける場所は <code>Number.isSafeInteger</code> での明示的な判定くらいだ。</li>
+          <li><span class="wrong">SELECT と UPDATE をトランザクションで囲めば二重取りは起きない</span> — READ COMMITTED の普通の SELECT はロックを取らないので、トランザクションの中でも他のワーカーが同じ行を読める。読んだ時点で押さえるには <code>FOR UPDATE</code> が要る。</li>
+          <li><span class="wrong">FOR UPDATE にしておけば、ワーカーを増やすほど速くなる</span> — 全員が先頭の同じ行を狙うので、後続のワーカーはロックが外れるまで待つ。並列に取り出すには <code>SKIP LOCKED</code> でロック中の行を飛ばす必要がある。</li>
+          <li><span class="wrong">SKIP LOCKED はロック待ちを消す汎用の高速化オプションだ</span> — ロック中の行が結果から消えるため、件数集計や残高計算のように全行を正しく見る必要がある処理では誤った答えになる。「どれか 1 件取れればよい」キュー向けの句である。</li>
         </ul>
       </div>
 
       <div class="glossary">
         <div class="box-title">📖 用語ミニ辞典</div>
         <dl>
-          <dt>倍精度浮動小数点数（IEEE 754 binary64）</dt><dd>64 bit を符号・指数 11 bit・仮数 52 bit に分けて数を表す形式。JS の <code>number</code> の実体。</dd>
-          <dt>Number.MAX_SAFE_INTEGER</dt><dd>JS の <code>number</code> で整数を正確に表せる上限 2<sup>53</sup>−1（9007199254740991）。</dd>
-          <dt>Snowflake 型 ID</dt><dd>タイムスタンプ・マシン番号・連番を 1 つの 64 bit 整数に詰めた ID。生成直後から値が大きい。</dd>
-          <dt>BigInt</dt><dd>任意の大きさの整数を正確に扱う JS の型。<code>9007199254740993n</code> のように書く。そのままでは <code>JSON.stringify</code> できない。</dd>
-          <dt>reviver の context.source</dt><dd><code>JSON.parse</code> のコールバックが受け取る、丸める前の元の JSON 文字列。プリミティブ値にだけ付く。</dd>
-          <dt>json.Number</dt><dd>Go の <code>encoding/json</code> で数値リテラルを文字列のまま保持する型。<code>Decoder.UseNumber()</code> で使われる。</dd>
+          <dt>check-then-act 競合</dt><dd>確認と行動を別々の操作で行うとき、その間に他者が割り込んで前提が崩れる競合。</dd>
+          <dt>READ COMMITTED</dt><dd>各文がその文の開始時点でコミット済みのデータを読む分離レベル。PostgreSQL の既定。</dd>
+          <dt>行ロック</dt><dd>特定の行を更新・ロックしようとする他のトランザクションを、保持者の終了まで待たせる印。</dd>
+          <dt>FOR UPDATE</dt><dd>SELECT で読んだ行に更新用の行ロックを掛ける句。</dd>
+          <dt>SKIP LOCKED</dt><dd>すぐにロックできない行を待たずに結果から外す、FOR UPDATE / FOR SHARE の選択肢。</dd>
+          <dt>ハートビート</dt><dd>プロセスが生存を知らせるために定期的に送る信号。途絶えたら死亡とみなす。</dd>
         </dl>
       </div>
 
       <div class="further-reading">
         <div class="box-title">🔗 もっと深く</div>
         <ul>
-          <li><a href="https://www.rfc-editor.org/rfc/rfc8259#section-6">RFC 8259 Section 6: Numbers</a> — 相互運用できる整数の範囲を JSON の仕様がどう書いているかを確かめられる。</li>
-          <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/parse">MDN: JSON.parse()</a> — reviver の <code>context.source</code> で大きな数を BigInt に戻す例が載っている。</li>
-          <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number/MAX_SAFE_INTEGER">MDN: Number.MAX_SAFE_INTEGER</a> — 2<sup>53</sup>−1 が上限になる理由と、上限を超えた比較が壊れる例。</li>
-          <li><a href="https://docs.discord.com/developers/reference">Discord Developer Docs: API Reference（Snowflakes）</a> — 64 bit ID のビット構成と、文字列で返す理由が書かれた実例。</li>
+          <li><a href="https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE">PostgreSQL: SELECT — The Locking Clause</a> — NOWAIT と SKIP LOCKED の違い、LIMIT とロックの関係、ORDER BY との注意点が一次情報で読める。</li>
+          <li><a href="https://www.postgresql.org/docs/current/transaction-iso.html">PostgreSQL: Transaction Isolation</a> — READ COMMITTED で待たされた UPDATE / FOR UPDATE が、WHERE を評価し直す手順が書かれている。</li>
+          <li><a href="https://dev.mysql.com/doc/refman/8.0/en/innodb-locking-reads.html">MySQL 8.0: Locking Reads</a> — InnoDB での FOR UPDATE / SKIP LOCKED の例と、ステートメントベースレプリケーションでは安全でないという注意。</li>
+          <li><a href="https://github.com/rails/solid_queue">rails/solid_queue</a> — SKIP LOCKED を使う理由、対応 DB バージョン、ハートビートと死んだワーカーのジョブの扱いが README にまとまっている。</li>
         </ul>
       </div>
     </article>
@@ -150,6 +167,11 @@ jq '.id, .id + 0' /tmp/id.json</pre>
     <!-- recent:start -->
     <section class="section recent-articles">
       <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-12-22.html">DB の ID は 9007199254740993 なのに、なぜ画面に出る ID は末尾がずれるのか？</a></h3>
+        <div class="summary">JS の number は倍精度浮動小数点数なので、JSON.parse は 2^53 を超える整数 ID を黙って丸める。Snowflake 型 ID が境界を超える理由と、Go の string タグ・UseNumber・context.source での対策を解説する。</div>
+        <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-22</span></div>
+      </div>
       <div class="card">
         <h3><a href="archive/2026-12-21.html">resp.Body.Close() も書いたのに、なぜ Go の HTTP クライアントは毎回新しい TCP 接続を張るのか？</a></h3>
         <div class="summary">Go の http.Client は HTTP/1 の本文を読み残して閉じた接続と、ホストごとのアイドル上限（既定 2 本）を超えた接続を捨てる。その 2 つの経路と、MaxIdleConnsPerHost・httptrace での確かめ方を解説する。</div>
@@ -164,11 +186,6 @@ jq '.id, .id + 0' /tmp/id.json</pre>
         <h3><a href="archive/2026-12-19.html">depends_on: db と書いたのに、なぜアプリは起動直後に DB 接続エラーで落ちるのか？</a></h3>
         <div class="summary">Compose の depends_on は既定でコンテナの起動しか待たない。healthcheck の判定と condition: service_healthy で DB の準備完了を待たせる仕組みと、それでもアプリ側のリトライが要る理由。</div>
         <div class="meta"><span class="tag tag-container">Container</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-19</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-12-18.html">INSERT が失敗しただけなのに、なぜ次のレコードの ID は番号が飛ぶのか？</a></h3>
-        <div class="summary">採番は並行性のためトランザクションの外で進み、ROLLBACK・一意制約違反・ON CONFLICT でも戻らない。だから ID は欠番だらけで、ID 順はコミット順とも一致しない。</div>
-        <div class="meta"><span class="tag tag-db">DB</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-18</span></div>
       </div>
       <div class="recent-more"><a href="archive/">アーカイブですべて見る →</a></div>
     </section>
