@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — Button.tsx を button.tsx に直しただけなのに、なぜ git は何も変わっていないと言い、CI だけが落ちるのか？</title>
+  <meta name="description" content="macOS のファイルシステムは大文字小文字を区別しないため、git は大文字だけの改名を検出しない。git mv -f で記録しないと、区別する Linux の CI で初めて壊れる。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — Button.tsx を button.tsx に直しただけなのに、なぜ git は何も変わっていないと言い、CI だけが落ちるのか？">
+  <meta property="og:description" content="macOS のファイルシステムは大文字小文字を区別しないため、git は大文字だけの改名を検出しない。git mv -f で記録しないと、区別する Linux の CI で初めて壊れる。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-24.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-24 (Thu) — 第 160 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-dev">Dev</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">Button.tsx を button.tsx に直しただけなのに、なぜ git は何も変わっていないと言い、CI だけが落ちるのか？</h2>
+      <p class="lead">命名規則に合わせて、Mac の Finder で <code>Button.tsx</code> を <code>button.tsx</code> にリネームし、import 文も <code>./button</code> に直した。手元のビルドは通る。ところが <code>git status</code> には import を直したファイルしか出てこず、そのまま push すると Linux の CI が「Cannot find module './button'」で落ちる。ファイル名は確かに変えたのに、git はなぜそれに気づかなかったのだろうか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>macOS の標準ファイルシステム（APFS）は大文字小文字を区別しない。<code>Button.tsx</code> と <code>button.tsx</code> は同じファイルとして扱われ、名前の見た目だけが保存される。</li>
+          <li>git はインデックスに記録したパス名でファイルを探すので、<code>Button.tsx</code> を問い合わせても見つかり、変更なしと判断する。<code>core.ignoreCase=true</code> は大文字違いの名前を同じファイルとみなす設定で、新しいファイルとしても拾わない。</li>
+          <li>大文字小文字だけのリネームは <code>git mv -f Button.tsx button.tsx</code> でインデックスに記録する。Linux の CI は大文字小文字を区別するので、記録されていない改名はそこで初めて表に出る。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>Mac のファイルシステムは大文字小文字を「保存はするが区別しない」</h3>
+        <p>Apple のドキュメントによれば、macOS の APFS には大文字小文字を区別する版と区別しない版があり、既定は<strong>区別しない版</strong>である。区別しない（case-insensitive）とは、<code>Button.tsx</code> と <code>button.tsx</code> と <code>BUTTON.TSX</code> を同じ 1 つのファイルの名前として扱うことを指す。そのため 1 つのディレクトリにこの 3 つを並べて置くことはできない。</p>
+        <p>一方で APFS は名前の書き方そのものは保存する。これを <strong>case-preserving</strong>（大文字小文字の見た目は保存する）と呼ぶ。Finder で改名すれば <code>ls</code> には <code>button.tsx</code> と表示されるが、<code>cat Button.tsx</code> と打っても同じファイルが開く。見た目は変わり、探し方は変わらない。</p>
+        <p>Linux で一般的なファイルシステム（ext4 など）は大文字小文字を区別する。こちらでは <code>Button.tsx</code> と <code>button.tsx</code> は別のファイルであり、片方しか無ければもう片方を開こうとしても「存在しない」になる。CI のランナーや本番コンテナの多くは Linux なので、同じリポジトリでも Mac と CI でファイル名の解決ルールが違う。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>git はインデックスにある名前でファイルを探しに行く</h3>
+        <p>git が変更を検出する仕組みを確認する。git は最後に <code>git add</code> した時点のファイル一覧を<strong>インデックス</strong>（次のコミットの中身を記録した、パス名とファイル内容の対応表）に持っている。<code>git status</code> はインデックスの各パスについて作業ツリーの同じパスのファイルを調べ、消えていれば「削除」、中身が違えば「変更」と判定する。さらにディレクトリを読み、インデックスに無い名前を「未追跡」として出す。</p>
+        <p>Finder で改名した後も、インデックスには <code>Button.tsx</code> と書かれたままだ。git が <code>Button.tsx</code> を問い合わせると、ファイルシステムは大文字小文字を無視して <code>button.tsx</code> を返す。中身は変わっていないので、git は「変更なし」と判定する。</p>
+        <pre class="diagram">インデックス        作業ツリー（APFS）
+┌────────────┐      ┌────────────┐
+│ Button.tsx │      │ button.tsx │
+└─────┬──────┘      └─────┬──────┘
+      │ 「Button.tsx は？」 │
+      │────────────────────▶│
+      │◀── ある・中身同じ ──│
+      ▼
+  git status: 変更なし
+
+ディレクトリ一覧の button.tsx
+  └─ ignoreCase=true なので
+     Button.tsx と同一視 → 未追跡にしない</pre>
+        <p>残る疑問は、ディレクトリを読んだときに見える <code>button.tsx</code> がなぜ「未追跡」として出ないかである。ここで効くのが <code>core.ignoreCase</code> だ。git のドキュメントは、これを大文字小文字を区別しないファイルシステムで git を動かすための回避策の設定だと説明し、例として「git が <code>Makefile</code> を期待しているところにディレクトリ一覧で <code>makefile</code> が見つかったら、同じファイルとみなし、<code>Makefile</code> として覚え続ける」と書いている。改名が記録されないのは不具合ではなく、この設定どおりの動作である。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>core.ignoreCase は git が自分で決めている</h3>
+        <p><code>core.ignoreCase</code> の既定値は <code>false</code> だが、<code>git init</code> と <code>git clone</code> はリポジトリを作るときにファイルシステムを調べ、必要なら <code>true</code> を設定する。Mac で作ったリポジトリなら、<code>git config core.ignorecase</code> を打つと <code>true</code> が返ることが多い。</p>
+        <p>それなら <code>false</code> に変えれば改名を検出できるように思える。しかしドキュメントは、git はこの変数がファイルシステムに合っていることを前提にしており、変更すると予期しない動作を招くと警告している。区別しないファイルシステムの上で <code>false</code> にすると、git は <code>button.tsx</code> を新しいファイルとして扱い、しかも <code>Button.tsx</code> も問い合わせれば見つかるので削除とはみなさない。そのまま <code>git add .</code> すると、インデックスに 2 つのパスが並んだコミットができうる。Linux で checkout すると両方のファイルが現れ、Mac で checkout すると片方がもう片方を上書きする。</p>
+        <p>正しい直し方は、インデックス側の名前を git 自身に書き換えさせることだ。<code>git mv</code> は作業ツリーのファイルとインデックスのパスを同時に改名する。</p>
+        <pre class="code">git mv -f Button.tsx button.tsx
+git status --short
+# R  Button.tsx -> button.tsx</pre>
+        <p><code>-f</code> は本来「移動先が既に存在しても上書きする」オプションである。区別しないファイルシステムでは移動先 <code>button.tsx</code> が「既に存在する」と見えることがあるため、Microsoft の Azure Repos のドキュメントも大文字小文字の衝突を直す手順として <code>git mv -f</code> を示している。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>受付で名前の読み方を区別しない図書館に似ている。台帳に「ボタン」と書いた本の背表紙を「ぼたん」に貼り替えても、受付に「ボタンはありますか」と聞けば同じ本が出てくるので、台帳係は何も変わっていないと思う。台帳の記載を直さない限り、読み方を厳密に区別する別館（Linux）に台帳ごと本を送ると、「ぼたん」を探す人には本が見つからない。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>ずれは区別するシステムに届いた瞬間に表に出る</h3>
+        <p>冒頭の CI 失敗は、ここまでの仕組みを順につなぐと説明できる。リポジトリに記録されたファイル名は <code>Button.tsx</code> のまま、import 文だけが <code>./button</code> になった。Mac では <code>./button</code> を開こうとすると <code>Button.tsx</code> が見つかるのでビルドが通る。Linux の CI は大文字小文字を区別するので <code>./button</code> に該当するファイルが無く、モジュール解決に失敗する。</p>
+        <p>手元でこのずれを早く見つける手段もある。TypeScript の <code>forceConsistentCasingInFileNames</code> を有効にすると、ディスク上の名前と大文字小文字が違う書き方でファイルを参照したときにエラーを出す。ただし今回のように「ディスク上は <code>button.tsx</code>、git 上は <code>Button.tsx</code>」というずれは、ディスクしか見ない tsc には分からない。最終的な確認は <code>git ls-files</code> でリポジトリに記録された名前を見ることである。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>React のコンポーネントを PascalCase から kebab-case に揃える、Ruby や Go のファイル名規約に合わせる、といったリファクタリングで踏みやすい。症状は「手元と CI で結果が違う」「別の人が clone すると import が解決できない」という形で現れ、エディタ上は正しく見えるので原因に気づきにくい。ファイル名の大文字小文字を変える PR では、<code>git status</code> に <code>R</code>（rename）が出ているかを確認する習慣をつけると防げる。ブランチ名も同じ問題を抱える。git はブランチをファイルとして保存するため、<code>feature/Login</code> と <code>feature/login</code> が両方あると Mac や Windows で fetch などが失敗しうる。ブランチ名は小文字に統一しておくと安全である。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>Mac で、ファイルシステムが大文字小文字を区別しないこと、git が普通のリネームを検出しないこと、<code>git mv -f</code> なら記録されることを確かめる。</p>
+        <pre class="code">mkdir /tmp/case-demo &amp;&amp; cd /tmp/case-demo
+git init -q
+git config core.ignorecase
+echo 'export const Button = 1' &gt; Button.tsx
+git add Button.tsx &amp;&amp; git commit -qm init
+mv Button.tsx button.tsx
+ls
+cat BUTTON.TSX
+git status --short
+git ls-files
+git mv -f Button.tsx button.tsx
+git status --short
+git ls-files</pre>
+        <p><code>git config core.ignorecase</code> は <code>true</code> を返すはずだ。<code>ls</code> には <code>button.tsx</code> と出るのに <code>cat BUTTON.TSX</code> でも中身が読める。<code>mv</code> 直後の <code>git status --short</code> は何も出さず、<code>git ls-files</code> は <code>Button.tsx</code> のままである。<code>git mv -f</code> の後に初めて <code>R  Button.tsx -&gt; button.tsx</code> が現れ、<code>git ls-files</code> も <code>button.tsx</code> に変わる。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">git が大文字小文字を区別しないツールだから改名を拾わない</span> — git 自体は大文字小文字を区別して名前を記録する。拾わないのは、区別しないファイルシステムに合わせて <code>core.ignoreCase=true</code> が設定され、大文字違いを同じファイルとみなしているからである。</li>
+          <li><span class="wrong"><code>git config core.ignorecase false</code> にすれば Mac でも Linux と同じに動く</span> — ファイルシステムが区別しない事実は変わらない。git の認識とファイルシステムの動作がずれ、大文字違いのパスが 2 つインデックスに入るなど別の問題を招きうる。</li>
+          <li><span class="wrong">手元でビルドが通ったなら CI でも通る</span> — Mac のビルドはファイルシステムが大文字小文字を吸収した結果で通っていることがある。区別する Linux 上では、import の書き方とリポジトリのファイル名が一字でも違えば失敗する。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>case-insensitive</dt><dd>ファイル名の大文字と小文字を区別せず、同じ名前として扱う性質。macOS の APFS の既定。</dd>
+          <dt>case-preserving</dt><dd>区別はしないが、作成・改名時に書いた大文字小文字の見た目はそのまま保存する性質。</dd>
+          <dt>インデックス</dt><dd>次のコミットに入るパス名とファイル内容の対応表。git status は作業ツリーをこれと比べる。</dd>
+          <dt>core.ignoreCase</dt><dd>大文字違いのファイル名を同じファイルとみなす git の設定。init / clone 時に git がファイルシステムを調べて設定する。</dd>
+          <dt>git mv</dt><dd>作業ツリーのファイルとインデックスのパスを同時に改名するコマンド。-f は移動先が存在しても上書きする。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://git-scm.com/docs/git-config#Documentation/git-config.txt-coreignoreCase">git-config — core.ignoreCase</a> — Makefile / makefile の例と、値を変えるべきでない理由が公式に書かれている。</li>
+          <li><a href="https://learn.microsoft.com/en-us/azure/devops/repos/git/case-sensitivity">Case sensitivity - Azure Repos</a> — 大文字違いのファイル・フォルダ・ブランチ名が起こす問題と、git mv -f による直し方の整理。</li>
+          <li><a href="https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/APFS_Guide/FAQ/FAQ.html">Apple File System Guide — FAQ</a> — APFS が macOS では case-insensitive を既定とし、名前の見た目は保存することを Apple 自身が説明している。</li>
+          <li><a href="https://www.typescriptlang.org/tsconfig/forceConsistentCasingInFileNames.html">TSConfig — forceConsistentCasingInFileNames</a> — 大文字小文字の違う import をコンパイル時に検出するオプション。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <section class="section recent-articles">
+      <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-12-22.html">DB の ID は 9007199254740993 なのに、なぜ画面に出る ID は末尾がずれるのか？</a></h3>
+        <div class="summary">JS の number は倍精度浮動小数点数なので、JSON.parse は 2^53 を超える整数 ID を黙って丸める。Snowflake 型 ID が境界を超える理由と、Go の string タグ・UseNumber・context.source での対策を解説する。</div>
+        <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-22</span></div>
+      </div>
+      <div class="card">
+        <h3><a href="archive/2026-12-21.html">resp.Body.Close() も書いたのに、なぜ Go の HTTP クライアントは毎回新しい TCP 接続を張るのか？</a></h3>
+        <div class="summary">Go の http.Client は HTTP/1 の本文を読み残して閉じた接続と、ホストごとのアイドル上限（既定 2 本）を超えた接続を捨てる。その 2 つの経路と、MaxIdleConnsPerHost・httptrace での確かめ方を解説する。</div>
+        <div class="meta"><span class="tag tag-network">Network</span><span>🌿 基礎</span><span>⏱ 約 8 分</span><span>2026-12-21</span></div>
+      </div>
+      <div class="card">
+        <h3><a href="archive/2026-12-20.html">数字の配列を sort() しただけなのに、なぜ JS は 10 を 9 より前に並べるのか？</a></h3>
+        <div class="summary">比較関数を渡さない sort() は要素を文字列にして UTF-16 コード単位の順に比べるため 10 が 9 より前に来る。a - b の比較関数、真偽値を返す比較関数の落とし穴、in-place と安定性、Intl.Collator の numeric まで解説する。</div>
+        <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-20</span></div>
+      </div>
+      <div class="card">
+        <h3><a href="archive/2026-12-19.html">depends_on: db と書いたのに、なぜアプリは起動直後に DB 接続エラーで落ちるのか？</a></h3>
+        <div class="summary">Compose の depends_on は既定でコンテナの起動しか待たない。healthcheck の判定と condition: service_healthy で DB の準備完了を待たせる仕組みと、それでもアプリ側のリトライが要る理由。</div>
+        <div class="meta"><span class="tag tag-container">Container</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-19</span></div>
+      </div>
+      <div class="recent-more"><a href="./">アーカイブですべて見る →</a></div>
+    </section>
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>

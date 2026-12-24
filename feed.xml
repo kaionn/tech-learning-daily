@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-23T10:32:12+09:00</updated>
+  <updated>2026-12-24T10:38:43+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>Button.tsx を button.tsx に直しただけなのに、なぜ git は何も変わっていないと言い、CI だけが落ちるのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-24.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-24.html</id>
+    <updated>2026-12-24T10:38:43+09:00</updated>
+    <summary>macOS の APFS は大文字小文字を区別しないため、git はインデックスの名前でファイルを見つけてしまい、core.ignoreCase=true で大文字だけの改名を検出しない。git mv -f で記録しないと Linux の CI で壊れる。</summary>
+  </entry>
   <entry>
     <title>ジョブを 1 件ずつ取り出しているのに、なぜ 2 つのワーカーが同じジョブを処理するのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-23.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-12-11.html</id>
     <updated>2026-12-11T20:00:26+09:00</updated>
     <summary>カーネルはファイルの持ち主を数字の UID で記録し、既定の Docker はコンテナ内の UID 0 をホストの root のまま使うため、バインドマウントに書いた生成物は root 所有で残る。--user・名前付きボリューム・rootless で揃える。</summary>
-  </entry>
-  <entry>
-    <title>CSP を 1 行足しただけなのに、なぜ自分で書いた script タグまで動かなくなるのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-10.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-12-10.html</id>
-    <updated>2026-12-10T18:51:45+09:00</updated>
-    <summary>CSP の script-src は正規のインライン script と XSS で注入されたものを HTML から区別できないため全部止める。&apos;unsafe-inline&apos; ではなく応答ごとの nonce や hash で自分の script にだけ印を付けて通す。</summary>
   </entry>
 </feed>

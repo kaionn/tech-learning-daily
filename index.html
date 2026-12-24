@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tech Learning Daily — ジョブを 1 件ずつ取り出しているのに、なぜ 2 つのワーカーが同じジョブを処理するのか？</title>
-  <meta name="description" content="SELECT と UPDATE の隙間で 2 つのワーカーが同じジョブを掴む。FOR UPDATE は二重取りを防ぐが待ち行列を作り、SKIP LOCKED はロック中の行を飛ばして並列に取り出せる。">
+  <title>Tech Learning Daily — Button.tsx を button.tsx に直しただけなのに、なぜ git は何も変わっていないと言い、CI だけが落ちるのか？</title>
+  <meta name="description" content="macOS のファイルシステムは大文字小文字を区別しないため、git は大文字だけの改名を検出しない。git mv -f で記録しないと、区別する Linux の CI で初めて壊れる。">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Tech Learning Daily">
-  <meta property="og:title" content="Tech Learning Daily — ジョブを 1 件ずつ取り出しているのに、なぜ 2 つのワーカーが同じジョブを処理するのか？">
-  <meta property="og:description" content="SELECT と UPDATE の隙間で 2 つのワーカーが同じジョブを掴む。FOR UPDATE は二重取りを防ぐが待ち行列を作り、SKIP LOCKED はロック中の行を飛ばして並列に取り出せる。">
+  <meta property="og:title" content="Tech Learning Daily — Button.tsx を button.tsx に直しただけなのに、なぜ git は何も変わっていないと言い、CI だけが落ちるのか？">
+  <meta property="og:description" content="macOS のファイルシステムは大文字小文字を区別しないため、git は大文字だけの改名を検出しない。git mv -f で記録しないと、区別する Linux の CI で初めて壊れる。">
   <meta property="og:url" content="https://tech-learn.kaion-lab.com/">
   <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -22,144 +22,128 @@
   <div class="container">
     <header>
       <h1>Tech Learning Daily</h1>
-      <div class="date">2026-12-23 (Wed) — 第 159 号</div>
+      <div class="date">2026-12-24 (Thu) — 第 160 号</div>
       <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
     </header>
 
     <article class="article">
       <div class="meta-bar">
-        <span class="tag tag-db">DB</span>
+        <span class="tag tag-dev">Dev</span>
         <span class="difficulty">🌿 基礎</span>
         <span class="read-time">⏱ 約 7 分</span>
       </div>
-      <h2 class="article-title">ジョブを 1 件ずつ取り出しているのに、なぜ 2 つのワーカーが同じジョブを処理するのか？</h2>
-      <p class="lead">Redis を増やしたくないので、<code>jobs</code> テーブルに <code>status</code> 列を作って DB をキュー代わりにした。ワーカーは「<code>pending</code> の行を 1 件 SELECT して、<code>running</code> に UPDATE する」だけだ。ところがワーカーを 2 台に増やした翌日、同じメールが 2 通届いたという問い合わせが来る。コードは 1 件ずつしか取っていないのに、なぜ同じ行を 2 台が掴めたのだろうか。</p>
+      <h2 class="article-title">Button.tsx を button.tsx に直しただけなのに、なぜ git は何も変わっていないと言い、CI だけが落ちるのか？</h2>
+      <p class="lead">命名規則に合わせて、Mac の Finder で <code>Button.tsx</code> を <code>button.tsx</code> にリネームし、import 文も <code>./button</code> に直した。手元のビルドは通る。ところが <code>git status</code> には import を直したファイルしか出てこず、そのまま push すると Linux の CI が「Cannot find module './button'」で落ちる。ファイル名は確かに変えたのに、git はなぜそれに気づかなかったのだろうか。</p>
 
       <div class="tldr">
         <div class="box-title">🎯 3 行まとめ</div>
         <ul>
-          <li>普通の <code>SELECT</code> はロックを取らないので、SELECT から UPDATE までの隙間に別のワーカーが同じ行を読める。トランザクションで囲んでも既定の READ COMMITTED ではこの隙間は消えない。</li>
-          <li><code>SELECT ... FOR UPDATE</code> は行ロックで二重取りを防ぐが、他のワーカーは先頭の行の前で待たされ、ワーカーを増やしても順番待ちになる。</li>
-          <li><code>FOR UPDATE SKIP LOCKED</code> はロック中の行を飛ばして次の行を返すので、ワーカーが互いを待たずに別々のジョブを取れる。Rails の Solid Queue もこの句で取り出している。</li>
+          <li>macOS の標準ファイルシステム（APFS）は大文字小文字を区別しない。<code>Button.tsx</code> と <code>button.tsx</code> は同じファイルとして扱われ、名前の見た目だけが保存される。</li>
+          <li>git はインデックスに記録したパス名でファイルを探すので、<code>Button.tsx</code> を問い合わせても見つかり、変更なしと判断する。<code>core.ignoreCase=true</code> は大文字違いの名前を同じファイルとみなす設定で、新しいファイルとしても拾わない。</li>
+          <li>大文字小文字だけのリネームは <code>git mv -f Button.tsx button.tsx</code> でインデックスに記録する。Linux の CI は大文字小文字を区別するので、記録されていない改名はそこで初めて表に出る。</li>
         </ul>
       </div>
 
       <section class="body-section">
-        <h3>SELECT と UPDATE の間には隙間がある</h3>
-        <p>素朴なワーカーは 2 つの文でジョブを取る。1 文目で <code>SELECT id FROM jobs WHERE status = 'pending' ORDER BY id LIMIT 1</code> を実行し、返ってきた id に対して 2 文目で <code>UPDATE jobs SET status = 'running' WHERE id = ...</code> を実行する。このとき 1 文目の SELECT は行を読むだけで、他人がその行を読むことを何も妨げない。</p>
-        <p>そのため 2 台のワーカーがほぼ同時に 1 文目を実行すると、両方とも同じ「最も古い pending の行」を受け取る。両者がそれぞれ UPDATE を発行し、両方とも成功し、両方とも同じメールを送る。このように「確認してから行動する」2 手の間に他者が割り込める競合を <strong>check-then-act 競合</strong>と呼ぶ。</p>
-        <pre class="diagram">ワーカー A          jobs        ワーカー B
-    │                │               │
-    │─ SELECT ──────▶│               │
-    │◀── id=1 ───────│               │
-    │                │◀─── SELECT ───│
-    │                │──── id=1 ────▶│
-    │─ UPDATE id=1 ─▶│               │
-    │                │◀ UPDATE id=1 ─│
-    ▼                                ▼
-  メール送信                     メール送信
-   （同じジョブを 2 回処理）</pre>
-        <p>「全体を <code>BEGIN</code> 〜 <code>COMMIT</code> で囲めば防げる」と思える。しかし PostgreSQL の既定の分離レベルである <strong>READ COMMITTED</strong>（各文がその時点でコミット済みのデータを読む分離レベル）では、普通の SELECT はトランザクションの中でもロックを取らない。トランザクションは「途中で失敗したら全部取り消す」ことは保証するが、「自分が読んだ行を他人に読ませない」ことは保証しない。</p>
+        <h3>Mac のファイルシステムは大文字小文字を「保存はするが区別しない」</h3>
+        <p>Apple のドキュメントによれば、macOS の APFS には大文字小文字を区別する版と区別しない版があり、既定は<strong>区別しない版</strong>である。区別しない（case-insensitive）とは、<code>Button.tsx</code> と <code>button.tsx</code> と <code>BUTTON.TSX</code> を同じ 1 つのファイルの名前として扱うことを指す。そのため 1 つのディレクトリにこの 3 つを並べて置くことはできない。</p>
+        <p>一方で APFS は名前の書き方そのものは保存する。これを <strong>case-preserving</strong>（大文字小文字の見た目は保存する）と呼ぶ。Finder で改名すれば <code>ls</code> には <code>button.tsx</code> と表示されるが、<code>cat Button.tsx</code> と打っても同じファイルが開く。見た目は変わり、探し方は変わらない。</p>
+        <p>Linux で一般的なファイルシステム（ext4 など）は大文字小文字を区別する。こちらでは <code>Button.tsx</code> と <code>button.tsx</code> は別のファイルであり、片方しか無ければもう片方を開こうとしても「存在しない」になる。CI のランナーや本番コンテナの多くは Linux なので、同じリポジトリでも Mac と CI でファイル名の解決ルールが違う。</p>
       </section>
 
       <section class="body-section">
-        <h3>FOR UPDATE で二重取りは消える。代わりに行列ができる</h3>
-        <p>読んだ時点で行を押さえるには、SELECT の末尾に <code>FOR UPDATE</code> を付ける。これは読んだ行に<strong>行ロック</strong>（その行を更新・ロックしようとする他のトランザクションを、自分がコミットかロールバックするまで待たせる印）を掛ける句である。</p>
-        <pre class="code">BEGIN;
-SELECT id FROM jobs
- WHERE status = 'pending'
- ORDER BY id
- LIMIT 1
- FOR UPDATE;
-UPDATE jobs SET status = 'running' WHERE id = 1;
-COMMIT;</pre>
-        <p>ワーカー B が同じ行に <code>FOR UPDATE</code> を掛けようとすると、A がコミットするまで待たされる。PostgreSQL のドキュメントによれば、READ COMMITTED で待たされた側は、先行トランザクションのコミット後に更新後の行で <code>WHERE</code> 条件を評価し直す。A が <code>status</code> を <code>running</code> にしていれば条件を満たさなくなるので、B はその行を受け取らない。これで二重取りは消える。</p>
-        <p>問題は待ち時間である。全ワーカーが「最も古い pending の行」を狙うので、ロックの取り合いは常に同じ 1 行で起きる。A がメール送信まで同じトランザクションの中で行っていれば、B も C も A の処理が終わるまで先頭の行の前で止まる。ワーカーを 10 台に増やしても、取り出しは 1 台ずつの順番待ちになる。</p>
-        <p>待たずにすぐ諦める選択肢として <code>NOWAIT</code> もある。こちらはロック中の行に当たった瞬間にエラーを返す。待ちは消えるが、ワーカーは「エラーを受けて取り直す」ループを回すことになり、先頭の行を巡る取り合い自体は残る。</p>
+        <h3>git はインデックスにある名前でファイルを探しに行く</h3>
+        <p>git が変更を検出する仕組みを確認する。git は最後に <code>git add</code> した時点のファイル一覧を<strong>インデックス</strong>（次のコミットの中身を記録した、パス名とファイル内容の対応表）に持っている。<code>git status</code> はインデックスの各パスについて作業ツリーの同じパスのファイルを調べ、消えていれば「削除」、中身が違えば「変更」と判定する。さらにディレクトリを読み、インデックスに無い名前を「未追跡」として出す。</p>
+        <p>Finder で改名した後も、インデックスには <code>Button.tsx</code> と書かれたままだ。git が <code>Button.tsx</code> を問い合わせると、ファイルシステムは大文字小文字を無視して <code>button.tsx</code> を返す。中身は変わっていないので、git は「変更なし」と判定する。</p>
+        <pre class="diagram">インデックス        作業ツリー（APFS）
+┌────────────┐      ┌────────────┐
+│ Button.tsx │      │ button.tsx │
+└─────┬──────┘      └─────┬──────┘
+      │ 「Button.tsx は？」 │
+      │────────────────────▶│
+      │◀── ある・中身同じ ──│
+      ▼
+  git status: 変更なし
+
+ディレクトリ一覧の button.tsx
+  └─ ignoreCase=true なので
+     Button.tsx と同一視 → 未追跡にしない</pre>
+        <p>残る疑問は、ディレクトリを読んだときに見える <code>button.tsx</code> がなぜ「未追跡」として出ないかである。ここで効くのが <code>core.ignoreCase</code> だ。git のドキュメントは、これを大文字小文字を区別しないファイルシステムで git を動かすための回避策の設定だと説明し、例として「git が <code>Makefile</code> を期待しているところにディレクトリ一覧で <code>makefile</code> が見つかったら、同じファイルとみなし、<code>Makefile</code> として覚え続ける」と書いている。改名が記録されないのは不具合ではなく、この設定どおりの動作である。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>core.ignoreCase は git が自分で決めている</h3>
+        <p><code>core.ignoreCase</code> の既定値は <code>false</code> だが、<code>git init</code> と <code>git clone</code> はリポジトリを作るときにファイルシステムを調べ、必要なら <code>true</code> を設定する。Mac で作ったリポジトリなら、<code>git config core.ignorecase</code> を打つと <code>true</code> が返ることが多い。</p>
+        <p>それなら <code>false</code> に変えれば改名を検出できるように思える。しかしドキュメントは、git はこの変数がファイルシステムに合っていることを前提にしており、変更すると予期しない動作を招くと警告している。区別しないファイルシステムの上で <code>false</code> にすると、git は <code>button.tsx</code> を新しいファイルとして扱い、しかも <code>Button.tsx</code> も問い合わせれば見つかるので削除とはみなさない。そのまま <code>git add .</code> すると、インデックスに 2 つのパスが並んだコミットができうる。Linux で checkout すると両方のファイルが現れ、Mac で checkout すると片方がもう片方を上書きする。</p>
+        <p>正しい直し方は、インデックス側の名前を git 自身に書き換えさせることだ。<code>git mv</code> は作業ツリーのファイルとインデックスのパスを同時に改名する。</p>
+        <pre class="code">git mv -f Button.tsx button.tsx
+git status --short
+# R  Button.tsx -> button.tsx</pre>
+        <p><code>-f</code> は本来「移動先が既に存在しても上書きする」オプションである。区別しないファイルシステムでは移動先 <code>button.tsx</code> が「既に存在する」と見えることがあるため、Microsoft の Azure Repos のドキュメントも大文字小文字の衝突を直す手順として <code>git mv -f</code> を示している。</p>
       </section>
 
       <div class="analogy">
         <div class="box-title">🍱 たとえるなら</div>
-        <p>壁のボードに貼られた依頼の付箋を、何人かで片付ける場面に似ている。FOR UPDATE は「一番上の付箋に誰かが手を掛けていたら、その人が終わるまで後ろで待つ」というルールだ。SKIP LOCKED は「誰かが手を掛けている付箋は見なかったことにして、その下の付箋を取る」というルールである。どちらも同じ付箋を 2 人が持っていくことはないが、後者なら誰も立ち止まらない。</p>
+        <p>受付で名前の読み方を区別しない図書館に似ている。台帳に「ボタン」と書いた本の背表紙を「ぼたん」に貼り替えても、受付に「ボタンはありますか」と聞けば同じ本が出てくるので、台帳係は何も変わっていないと思う。台帳の記載を直さない限り、読み方を厳密に区別する別館（Linux）に台帳ごと本を送ると、「ぼたん」を探す人には本が見つからない。</p>
       </div>
 
       <section class="body-section">
-        <h3>SKIP LOCKED は「ロック中の行は無かったことにする」</h3>
-        <p><code>FOR UPDATE SKIP LOCKED</code> は、すぐにロックできない行を結果から外して読み進める。A が行 1 をロックしている間に B が同じ SELECT を実行すると、B は待たずに行 2 を受け取ってロックする。PostgreSQL は 9.5 でこの句を追加し、MySQL 8.0 のマニュアルにも <code>FOR UPDATE</code> / <code>FOR SHARE</code> の選択肢として載っている。</p>
-        <pre class="code">SELECT id FROM jobs
- WHERE status = 'pending'
- ORDER BY id
- LIMIT 1
- FOR UPDATE SKIP LOCKED;</pre>
-        <p>この句には代償がある。両 DB のドキュメントは、ロック中の行を飛ばした結果は「一貫しないデータの見え方」になるため一般的な処理には向かず、キューのようなテーブルを複数の消費者が取り合う場面でロック競合を避けるために使える、と明記している。たとえば <code>SELECT count(*) ... FOR UPDATE SKIP LOCKED</code> で残件数を数えると、その瞬間に誰かが処理中の行は数に入らない。「どれか 1 件もらえれば良い」キューだから、見えない行があっても困らないのである。</p>
-        <p>なお <code>LIMIT</code> と組み合わせた場合、PostgreSQL は返す件数が揃った時点でロックを取るのをやめる。<code>LIMIT 10</code> なら最大 10 行だけがロックされ、テーブル全体を押さえることはない。ワーカーがまとめて数件ずつ取り出す設計でも、この性質で他のワーカーの取り分が残る。</p>
-      </section>
-
-      <section class="body-section">
-        <h3>ロックを握ったまま処理するか、印を付けてすぐ離すか</h3>
-        <p>SKIP LOCKED で取った後の書き方は 2 通りある。1 つ目は、ロックを握ったままトランザクション内でジョブを処理し、最後に行を削除してコミットする方式だ。ワーカーのプロセスが落ちると DB 接続が切れてトランザクションがロールバックされ、ロックが外れた行は自動で次のワーカーに拾われる。ただしジョブの処理時間だけトランザクションが開きっぱなしになり、長いトランザクションは不要行を片付ける VACUUM の妨げになる。</p>
-        <p>2 つ目は、取り出した行に <code>running</code> などの印を付けてすぐコミットし、処理はトランザクションの外で行う方式である。ロックの保持は一瞬で済むが、ワーカーが処理途中で落ちると印だけが残り、誰も拾わない「宙に浮いたジョブ」になる。そこで生存確認の仕組みが別に要る。</p>
-        <p>Solid Queue は後者の考え方で、プロセスが定期的に<strong>ハートビート</strong>（「まだ生きている」と DB に書き込む定期信号）を送る。README によれば間隔の既定は 60 秒で、最後のハートビートから既定 5 分で死亡とみなし、そのプロセスが掴んでいたジョブを失敗として記録する。自動で再実行しないのは、途中まで副作用を起こしたジョブを黙って再実行すると、それ自体が二重処理になりうるからである。</p>
+        <h3>ずれは区別するシステムに届いた瞬間に表に出る</h3>
+        <p>冒頭の CI 失敗は、ここまでの仕組みを順につなぐと説明できる。リポジトリに記録されたファイル名は <code>Button.tsx</code> のまま、import 文だけが <code>./button</code> になった。Mac では <code>./button</code> を開こうとすると <code>Button.tsx</code> が見つかるのでビルドが通る。Linux の CI は大文字小文字を区別するので <code>./button</code> に該当するファイルが無く、モジュール解決に失敗する。</p>
+        <p>手元でこのずれを早く見つける手段もある。TypeScript の <code>forceConsistentCasingInFileNames</code> を有効にすると、ディスク上の名前と大文字小文字が違う書き方でファイルを参照したときにエラーを出す。ただし今回のように「ディスク上は <code>button.tsx</code>、git 上は <code>Button.tsx</code>」というずれは、ディスクしか見ない tsc には分からない。最終的な確認は <code>git ls-files</code> でリポジトリに記録された名前を見ることである。</p>
       </section>
 
       <div class="practical">
         <div class="box-title">💼 実務でどう出会うか</div>
-        <p>Rails 8 で既定のジョブバックエンドになった Solid Queue は、取り出しに <code>FOR UPDATE SKIP LOCKED</code> を使っている。自作のバッチで「未処理の行を拾って処理する」コードを書くときも同じ競合が起きるので、ワーカーを 2 台以上にする前に取り出しの SQL を確認する。Solid Queue の README は、SKIP LOCKED を持たない古い DB（PostgreSQL 9.5 未満、MySQL 8 未満、MariaDB 10.6 未満）ではポーリング時にロック待ちが起きうると注意している。SKIP LOCKED を使っていても、ジョブ自体は「同じジョブが 2 回届いても結果が変わらない」冪等な作りにしておくと、ワーカー障害時の再実行に耐えられる。</p>
+        <p>React のコンポーネントを PascalCase から kebab-case に揃える、Ruby や Go のファイル名規約に合わせる、といったリファクタリングで踏みやすい。症状は「手元と CI で結果が違う」「別の人が clone すると import が解決できない」という形で現れ、エディタ上は正しく見えるので原因に気づきにくい。ファイル名の大文字小文字を変える PR では、<code>git status</code> に <code>R</code>（rename）が出ているかを確認する習慣をつけると防げる。ブランチ名も同じ問題を抱える。git はブランチをファイルとして保存するため、<code>feature/Login</code> と <code>feature/login</code> が両方あると Mac や Windows で fetch などが失敗しうる。ブランチ名は小文字に統一しておくと安全である。</p>
       </div>
 
       <div class="hands-on">
         <div class="box-title">⌨️ 手を動かす（5 分）</div>
-        <p>PostgreSQL をコンテナで起動し、2 つのターミナルから同じジョブを取り合って、<code>FOR UPDATE</code> の待ちと <code>SKIP LOCKED</code> の追い越しを見比べる。まず準備（起動直後は数秒待ってから 2 行目を実行する）。</p>
-        <pre class="code">docker run -d --name q -e POSTGRES_PASSWORD=pw postgres:17
-docker exec -it q psql -U postgres -c "CREATE TABLE jobs(id int PRIMARY KEY, status text); INSERT INTO jobs SELECT g, 'pending' FROM generate_series(1,3) g;"
-
-# ターミナル A
-docker exec -it q psql -U postgres
-BEGIN;
-SELECT id FROM jobs WHERE status = 'pending' ORDER BY id LIMIT 1 FOR UPDATE;
-
-# ターミナル B
-docker exec -it q psql -U postgres
-BEGIN;
-SELECT id FROM jobs WHERE status = 'pending' ORDER BY id LIMIT 1 FOR UPDATE;
--- ここで止まる。Ctrl+C で中断してから:
-ROLLBACK;
-BEGIN;
-SELECT id FROM jobs WHERE status = 'pending' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED;
-
-# 後片付け
-docker rm -f q</pre>
-        <p>A は <code>id = 1</code> を受け取る。B の最初の SELECT は A が <code>COMMIT</code> か <code>ROLLBACK</code> するまで返ってこない。SKIP LOCKED を付けた SELECT は即座に <code>id = 2</code> を返す。続けて A で <code>ROLLBACK;</code> してから B で同じ SKIP LOCKED の SELECT をもう一度実行すると、ロックが外れた <code>id = 1</code> が返ってくる。</p>
+        <p>Mac で、ファイルシステムが大文字小文字を区別しないこと、git が普通のリネームを検出しないこと、<code>git mv -f</code> なら記録されることを確かめる。</p>
+        <pre class="code">mkdir /tmp/case-demo &amp;&amp; cd /tmp/case-demo
+git init -q
+git config core.ignorecase
+echo 'export const Button = 1' &gt; Button.tsx
+git add Button.tsx &amp;&amp; git commit -qm init
+mv Button.tsx button.tsx
+ls
+cat BUTTON.TSX
+git status --short
+git ls-files
+git mv -f Button.tsx button.tsx
+git status --short
+git ls-files</pre>
+        <p><code>git config core.ignorecase</code> は <code>true</code> を返すはずだ。<code>ls</code> には <code>button.tsx</code> と出るのに <code>cat BUTTON.TSX</code> でも中身が読める。<code>mv</code> 直後の <code>git status --short</code> は何も出さず、<code>git ls-files</code> は <code>Button.tsx</code> のままである。<code>git mv -f</code> の後に初めて <code>R  Button.tsx -&gt; button.tsx</code> が現れ、<code>git ls-files</code> も <code>button.tsx</code> に変わる。</p>
       </div>
 
       <div class="misconceptions">
         <div class="box-title">🙅 よくある誤解</div>
         <ul>
-          <li><span class="wrong">SELECT と UPDATE をトランザクションで囲めば二重取りは起きない</span> — READ COMMITTED の普通の SELECT はロックを取らないので、トランザクションの中でも他のワーカーが同じ行を読める。読んだ時点で押さえるには <code>FOR UPDATE</code> が要る。</li>
-          <li><span class="wrong">FOR UPDATE にしておけば、ワーカーを増やすほど速くなる</span> — 全員が先頭の同じ行を狙うので、後続のワーカーはロックが外れるまで待つ。並列に取り出すには <code>SKIP LOCKED</code> でロック中の行を飛ばす必要がある。</li>
-          <li><span class="wrong">SKIP LOCKED はロック待ちを消す汎用の高速化オプションだ</span> — ロック中の行が結果から消えるため、件数集計や残高計算のように全行を正しく見る必要がある処理では誤った答えになる。「どれか 1 件取れればよい」キュー向けの句である。</li>
+          <li><span class="wrong">git が大文字小文字を区別しないツールだから改名を拾わない</span> — git 自体は大文字小文字を区別して名前を記録する。拾わないのは、区別しないファイルシステムに合わせて <code>core.ignoreCase=true</code> が設定され、大文字違いを同じファイルとみなしているからである。</li>
+          <li><span class="wrong"><code>git config core.ignorecase false</code> にすれば Mac でも Linux と同じに動く</span> — ファイルシステムが区別しない事実は変わらない。git の認識とファイルシステムの動作がずれ、大文字違いのパスが 2 つインデックスに入るなど別の問題を招きうる。</li>
+          <li><span class="wrong">手元でビルドが通ったなら CI でも通る</span> — Mac のビルドはファイルシステムが大文字小文字を吸収した結果で通っていることがある。区別する Linux 上では、import の書き方とリポジトリのファイル名が一字でも違えば失敗する。</li>
         </ul>
       </div>
 
       <div class="glossary">
         <div class="box-title">📖 用語ミニ辞典</div>
         <dl>
-          <dt>check-then-act 競合</dt><dd>確認と行動を別々の操作で行うとき、その間に他者が割り込んで前提が崩れる競合。</dd>
-          <dt>READ COMMITTED</dt><dd>各文がその文の開始時点でコミット済みのデータを読む分離レベル。PostgreSQL の既定。</dd>
-          <dt>行ロック</dt><dd>特定の行を更新・ロックしようとする他のトランザクションを、保持者の終了まで待たせる印。</dd>
-          <dt>FOR UPDATE</dt><dd>SELECT で読んだ行に更新用の行ロックを掛ける句。</dd>
-          <dt>SKIP LOCKED</dt><dd>すぐにロックできない行を待たずに結果から外す、FOR UPDATE / FOR SHARE の選択肢。</dd>
-          <dt>ハートビート</dt><dd>プロセスが生存を知らせるために定期的に送る信号。途絶えたら死亡とみなす。</dd>
+          <dt>case-insensitive</dt><dd>ファイル名の大文字と小文字を区別せず、同じ名前として扱う性質。macOS の APFS の既定。</dd>
+          <dt>case-preserving</dt><dd>区別はしないが、作成・改名時に書いた大文字小文字の見た目はそのまま保存する性質。</dd>
+          <dt>インデックス</dt><dd>次のコミットに入るパス名とファイル内容の対応表。git status は作業ツリーをこれと比べる。</dd>
+          <dt>core.ignoreCase</dt><dd>大文字違いのファイル名を同じファイルとみなす git の設定。init / clone 時に git がファイルシステムを調べて設定する。</dd>
+          <dt>git mv</dt><dd>作業ツリーのファイルとインデックスのパスを同時に改名するコマンド。-f は移動先が存在しても上書きする。</dd>
         </dl>
       </div>
 
       <div class="further-reading">
         <div class="box-title">🔗 もっと深く</div>
         <ul>
-          <li><a href="https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE">PostgreSQL: SELECT — The Locking Clause</a> — NOWAIT と SKIP LOCKED の違い、LIMIT とロックの関係、ORDER BY との注意点が一次情報で読める。</li>
-          <li><a href="https://www.postgresql.org/docs/current/transaction-iso.html">PostgreSQL: Transaction Isolation</a> — READ COMMITTED で待たされた UPDATE / FOR UPDATE が、WHERE を評価し直す手順が書かれている。</li>
-          <li><a href="https://dev.mysql.com/doc/refman/8.0/en/innodb-locking-reads.html">MySQL 8.0: Locking Reads</a> — InnoDB での FOR UPDATE / SKIP LOCKED の例と、ステートメントベースレプリケーションでは安全でないという注意。</li>
-          <li><a href="https://github.com/rails/solid_queue">rails/solid_queue</a> — SKIP LOCKED を使う理由、対応 DB バージョン、ハートビートと死んだワーカーのジョブの扱いが README にまとまっている。</li>
+          <li><a href="https://git-scm.com/docs/git-config#Documentation/git-config.txt-coreignoreCase">git-config — core.ignoreCase</a> — Makefile / makefile の例と、値を変えるべきでない理由が公式に書かれている。</li>
+          <li><a href="https://learn.microsoft.com/en-us/azure/devops/repos/git/case-sensitivity">Case sensitivity - Azure Repos</a> — 大文字違いのファイル・フォルダ・ブランチ名が起こす問題と、git mv -f による直し方の整理。</li>
+          <li><a href="https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/APFS_Guide/FAQ/FAQ.html">Apple File System Guide — FAQ</a> — APFS が macOS では case-insensitive を既定とし、名前の見た目は保存することを Apple 自身が説明している。</li>
+          <li><a href="https://www.typescriptlang.org/tsconfig/forceConsistentCasingInFileNames.html">TSConfig — forceConsistentCasingInFileNames</a> — 大文字小文字の違う import をコンパイル時に検出するオプション。</li>
         </ul>
       </div>
     </article>
@@ -167,6 +151,11 @@ docker rm -f q</pre>
     <!-- recent:start -->
     <section class="section recent-articles">
       <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-12-23.html">ジョブを 1 件ずつ取り出しているのに、なぜ 2 つのワーカーが同じジョブを処理するのか？</a></h3>
+        <div class="summary">普通の SELECT はロックを取らないので SELECT と UPDATE の隙間で二重取りが起きる。FOR UPDATE の待ち行列、SKIP LOCKED の追い越しと代償、Solid Queue のハートビートまでを解説する。</div>
+        <div class="meta"><span class="tag tag-db">DB</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-23</span></div>
+      </div>
       <div class="card">
         <h3><a href="archive/2026-12-22.html">DB の ID は 9007199254740993 なのに、なぜ画面に出る ID は末尾がずれるのか？</a></h3>
         <div class="summary">JS の number は倍精度浮動小数点数なので、JSON.parse は 2^53 を超える整数 ID を黙って丸める。Snowflake 型 ID が境界を超える理由と、Go の string タグ・UseNumber・context.source での対策を解説する。</div>
@@ -181,11 +170,6 @@ docker rm -f q</pre>
         <h3><a href="archive/2026-12-20.html">数字の配列を sort() しただけなのに、なぜ JS は 10 を 9 より前に並べるのか？</a></h3>
         <div class="summary">比較関数を渡さない sort() は要素を文字列にして UTF-16 コード単位の順に比べるため 10 が 9 より前に来る。a - b の比較関数、真偽値を返す比較関数の落とし穴、in-place と安定性、Intl.Collator の numeric まで解説する。</div>
         <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-20</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-12-19.html">depends_on: db と書いたのに、なぜアプリは起動直後に DB 接続エラーで落ちるのか？</a></h3>
-        <div class="summary">Compose の depends_on は既定でコンテナの起動しか待たない。healthcheck の判定と condition: service_healthy で DB の準備完了を待たせる仕組みと、それでもアプリ側のリトライが要る理由。</div>
-        <div class="meta"><span class="tag tag-container">Container</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-19</span></div>
       </div>
       <div class="recent-more"><a href="archive/">アーカイブですべて見る →</a></div>
     </section>
