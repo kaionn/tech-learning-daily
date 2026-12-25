@@ -6,6 +6,7 @@
 
 ## 消化済み
 
+- 2026-12-25 Kubernetes の Secret が base64 -d だけで読めてしまう理由（base64 は鍵のない符号化でバイナリ運搬用であること、stringData、etcd への既定の平文保存、--encryption-provider-config と先頭 provider・identity、既存 Secret の書き直しと k8s:enc: プレフィックス、暗号化しても API 経由では平文が返ること、EKS 1.28 以降の既定 envelope 暗号化、RBAC の list が中身取得を意味すること、Pod 作成権限で Secret を読めること、tmpfs、kind で etcdctl から平文を確認する実験）（自動選定）
 - 2026-12-24 Mac で大文字小文字だけ変えたリネームを git が検出せず Linux の CI で落ちる理由（APFS は既定で case-insensitive かつ case-preserving、git status がインデックスのパスで作業ツリーを問い合わせること、core.ignoreCase の意味と init/clone 時の自動設定・false に変える危険、git mv -f での記録、import と実ファイル名のずれ、TypeScript の forceConsistentCasingInFileNames、ブランチ名の大文字違い、/tmp で mv と git mv -f を比べる実験）（自動選定）
 - 2026-12-23 DB をジョブキューにすると 2 つのワーカーが同じジョブを取る理由（普通の SELECT はロックを取らず SELECT と UPDATE の隙間で check-then-act 競合が起きること、READ COMMITTED ではトランザクションで囲んでも防げないこと、FOR UPDATE の行ロックと待たされた側が WHERE を再評価すること、全員が先頭行を狙って順番待ちになること、NOWAIT、SKIP LOCKED（PostgreSQL 9.5・MySQL 8.0）と一貫しない見え方の代償、LIMIT で止まるロック、ロックを握ったまま処理する方式と印を付けてすぐコミットする方式、Solid Queue のハートビート 60 秒・5 分で死亡判定、psql 2 枚で FOR UPDATE と SKIP LOCKED を比べる実験）（自動選定）
 - 2026-12-22 JSON の大きな整数 ID が JS で末尾がずれる理由（RFC 8259 の相互運用範囲 ±(2^53−1)、倍精度浮動小数点の仮数 53 bit と 2^53 超で間隔が 2 になること、JSON.parse が黙って最近接偶数へ丸めること、Number.MAX_SAFE_INTEGER と isSafeInteger、Snowflake 型 ID は基準時刻から約 24.9 日で 2^53 を超えること、Discord が ID を文字列で返す理由、Go の json:",string" タグと any への Unmarshal で float64 になること・UseNumber、reviver の context.source と BigInt、BigInt は JSON.stringify できないこと、jq 1.7 の桁保持と算術での丸め、Node・Ruby・jq で比べる実験）（自動選定）

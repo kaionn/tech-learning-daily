@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — Secret に入れたはずなのに、なぜパスワードは base64 -d の一発で読めてしまうのか？</title>
+  <meta name="description" content="Kubernetes の Secret の base64 は暗号ではなく、etcd にも既定で平文で保存される。誰が読めるかを決めるのは RBAC と Pod 作成権限だ。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — Secret に入れたはずなのに、なぜパスワードは base64 -d の一発で読めてしまうのか？">
+  <meta property="og:description" content="Kubernetes の Secret の base64 は暗号ではなく、etcd にも既定で平文で保存される。誰が読めるかを決めるのは RBAC と Pod 作成権限だ。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-25.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-25 (Fri) — 第 161 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-container">Container</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">Secret に入れたはずなのに、なぜパスワードは base64 -d の一発で読めてしまうのか？</h2>
+      <p class="lead">DB のパスワードを ConfigMap ではなく Secret に入れた。名前からして守られている気がする。ところが <code>kubectl get secret db -o yaml</code> に出てきた <code>czNjcjN0</code> を <code>base64 -d</code> に通すと、そのまま <code>s3cr3t</code> が出てくる。Secret は何を秘密にしていて、何を秘密にしていないのだろうか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>Secret の <code>data</code> にある base64 はバイナリを YAML/JSON に載せるための符号化で、鍵を持たないので誰でも元に戻せる。</li>
+          <li>etcd への保存も既定では平文で、暗号化するには kube-apiserver に <code>--encryption-provider-config</code> を渡す必要がある。ただし暗号化しても API 経由の読み手には平文が返る。</li>
+          <li>実際に「誰が読めるか」を決めるのは RBAC の <code>get</code> / <code>list</code> / <code>watch</code> 権限と、その namespace で Pod を作れる権限である。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>base64 は「暗号」ではなく「梱包」である</h3>
+        <p><strong>base64</strong> とは、任意のバイト列を英数字と <code>+</code> <code>/</code> <code>=</code> だけの文字列に置き換える符号化方式である。変換規則が公開されていて鍵を使わないので、誰でも同じ規則で逆変換できる。暗号化と違い、元に戻すために知らなければならない秘密がそもそも存在しない。</p>
+        <p>それでも Secret の <code>data</code> フィールドが base64 を要求するのは、Secret に入る値が文字列とは限らないからだ。TLS の秘密鍵や Java のキーストアのようなバイナリを YAML や JSON にそのまま書くと、制御文字や不正な UTF-8 が混じって壊れる。base64 はそれを安全に運ぶための梱包材であり、中身を隠すための目隠しではない。</p>
+        <p>人間が書くときに base64 化が面倒なら <code>stringData</code> フィールドを使える。公式ドキュメントによれば、<code>stringData</code> の値は内部で <code>data</code> にマージされ、同じキーが両方にあれば <code>stringData</code> が優先される。保存後に読み出すと <code>data</code> 側に base64 で現れるので、どちらで書いても秘匿性は変わらない。</p>
+<pre class="code">apiVersion: v1
+kind: Secret
+metadata:
+  name: db
+stringData:
+  password: s3cr3t   # 保存後は data.password: czNjcjN0</pre>
+      </section>
+
+      <section class="body-section">
+        <h3>etcd の中身も、既定では平文で置かれている</h3>
+        <p>Kubernetes のリソースは最終的に <strong>etcd</strong>（クラスタの全状態を保存するキーバリューストア）に書き込まれる。公式ドキュメントは「既定では API サーバーは etcd に平文の表現を保存し、保存時の暗号化は行わない」と明記している。etcd のディスクやバックアップファイルを手に入れた人は、Secret の値をそのまま読める。</p>
+        <p>保存時の暗号化（<strong>encryption at rest</strong>）を有効にするには、kube-apiserver に <code>--encryption-provider-config</code> で設定ファイルを渡す。<code>providers</code> は上から順に意味を持ち、先頭のプロバイダが書き込み時の暗号化に使われる。先頭が <code>identity</code>（何もしない＝平文）のままだと、設定ファイルを置いても新しい書き込みは平文のままになる。</p>
+<pre class="code">apiVersion: apiserver.config.k8s.io/v1
+kind: EncryptionConfiguration
+resources:
+  - resources: [secrets]
+    providers:
+      - aescbc:          # 先頭 = 書き込みに使う
+          keys:
+            - name: key1
+              secret: &lt;32バイト鍵のbase64&gt;
+      - identity: {}     # 暗号化前の古いデータを読むため</pre>
+        <p>設定を入れても、すでに保存済みの Secret は平文のまま残る。公式手順では <code>kubectl get secrets --all-namespaces -o json | kubectl replace -f -</code> で全 Secret を同じ内容で書き直し、新しいプロバイダで再保存させる。etcd を直接覗いて値が <code>k8s:enc:aescbc:v1:</code> で始まっていれば暗号化済みである。マネージドサービスでは事情が異なり、Amazon EKS は Kubernetes 1.28 以降のクラスタで、全 API データを KMS による envelope 暗号化で保存するのが既定になっている。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>Secret は「中身が透けない封筒」に入った書類であって、金庫ではない。封筒（base64）は郵送中に紙が折れないためのもので、開ければ誰でも読める。encryption at rest は「書庫に保管するときだけ金庫に入れる」運用で、書庫の泥棒には効くが、受付に来て「あの書類を見せて」と言える社員には金庫から出して渡してしまう。誰が受付で書類を受け取れるかを決める名簿が RBAC である。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>暗号化しても、kubectl get secret には平文が返る</h3>
+        <p>ここで素朴な期待が裏切られる。encryption at rest を有効にすれば <code>kubectl get secret</code> の出力も暗号文になりそうに思える。しかし実際は、API サーバーが etcd から読んだ値を復号してから返すので、出力は以前と同じ base64 の平文である。暗号化が守るのは etcd のディスクとバックアップという「API を通らない経路」だけだ。</p>
+<pre class="diagram">kubectl / Pod の SA
+   │ ① RBAC: get/list 可?
+   ▼
+┌──────────────┐
+│kube-apiserver│ ② 復号して平文で返す
+└──────┬───────┘
+       │ ③ 書込時に先頭の
+       ▼   provider で暗号化
+┌──────────────┐
+│    etcd      │ 既定: 平文のまま
+└──────────────┘ 設定後: k8s:enc:...
+       ▲
+       └ バックアップ・ディスク窃取
+         に効くのは③だけ</pre>
+        <p>したがって API 経由の読み手を絞るのは <strong>RBAC</strong>（ロールに許可する動詞とリソースを列挙して利用者に紐づける認可の仕組み）の仕事になる。公式の Good practices は、<code>list</code> 権限を与えると個別に <code>get</code> しなくても Secret の中身を取得できてしまうと注意している。「一覧を見せるだけ」のつもりで <code>list</code> を許すと、namespace の全 Secret を渡したのと同じになる。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>Secret を読めなくても、Pod を作れれば読める</h3>
+        <p>RBAC で <code>secrets</code> への権限を一切与えていなくても、まだ抜け道がある。公式ドキュメントは「namespace に Pod を作成できる人は、その namespace の任意の Secret を読める。Deployment を作れるといった間接的な権限も含む」と書いている。Pod の manifest に <code>secretKeyRef</code> を書けば、kubelet が自分の権限で Secret を取得してコンテナに渡してくれるからだ。</p>
+<pre class="code">env:
+  - name: LEAK
+    valueFrom:
+      secretKeyRef: { name: db, key: password }
+# command: ["sh","-c","echo $LEAK"] で
+# kubectl logs に値が出る</pre>
+        <p>つまり「開発者には Deployment の作成だけ許し、Secret は見せない」という設計は、同じ namespace の中では成り立たない。本番の Secret を守りたいなら、本番 namespace で Pod を作れる人と経路（CI の ServiceAccount を含む）を絞ることになる。なお kubelet 側は、その Node 上の Pod が必要とする Secret だけを受け取り、ボリュームとしてマウントする場合は <code>tmpfs</code>（メモリ上のファイルシステム）に置いてディスクには書かない。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>最も多い事故は、Secret の YAML をそのまま Git にコミットすることだ。base64 なので一見読めず、レビューで素通りしやすい。リポジトリには置かず、External Secrets Operator や公式が紹介する Secrets Store CSI Driver で AWS Secrets Manager などの外部ストアから注入するか、暗号化した形で保存する Sealed Secrets や SOPS を使う。権限設計では、人間に <code>secrets</code> の <code>list</code> / <code>watch</code> を渡していないか、本番 namespace で Pod を作れるのは誰かを <code>kubectl auth can-i</code> で確認する。セルフホストのクラスタなら <code>--encryption-provider-config</code> が設定されているかも見ておく。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>kind のクラスタで Secret を作り、API と etcd の両方から平文が見えることを確かめる（Docker と kind が必要）。</p>
+        <pre class="code">kind create cluster
+kubectl create secret generic db --from-literal=password=s3cr3t
+kubectl get secret db -o jsonpath='{.data.password}'; echo
+kubectl get secret db -o jsonpath='{.data.password}' | base64 -d; echo
+kubectl -n kube-system exec etcd-kind-control-plane -- etcdctl \
+  --endpoints=https://127.0.0.1:2379 \
+  --cacert=/etc/kubernetes/pki/etcd/ca.crt \
+  --cert=/etc/kubernetes/pki/etcd/server.crt \
+  --key=/etc/kubernetes/pki/etcd/server.key \
+  get /registry/secrets/default/db | grep -a s3cr3t
+kubectl auth can-i get secrets --as=system:serviceaccount:default:default
+kind delete cluster</pre>
+        <p>3 行目は <code>czNjcjN0</code>、4 行目は <code>s3cr3t</code> を表示する。etcdctl の出力（Protocol Buffers のバイナリ）にも <code>s3cr3t</code> がそのまま含まれ、<code>grep</code> がヒットする。暗号化を設定していない etcd では値が平文で置かれている証拠である。最後の <code>can-i</code> は <code>no</code> を返し、default の ServiceAccount 自身には Secret を読む権限がないことが分かる。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">Secret は base64 で暗号化されている</span> — base64 は鍵のない可逆な符号化で、バイナリを YAML/JSON に載せるためのもの。秘匿性はゼロである。</li>
+          <li><span class="wrong">encryption at rest を有効にすれば kubectl からも中身が見えなくなる</span> — API サーバーが復号して返すので、権限のある読み手には平文が見える。守られるのは etcd のディスクとバックアップである。</li>
+          <li><span class="wrong">secrets への権限を与えなければ Secret は読まれない</span> — 同じ namespace で Pod や Deployment を作れる人は、Pod に Secret を渡させることで値を取り出せる。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>base64</dt><dd>任意のバイト列を 64 種類の文字で表す可逆な符号化。鍵を使わないので暗号ではない。</dd>
+          <dt>etcd</dt><dd>Kubernetes の全リソースの状態を保存する分散キーバリューストア。</dd>
+          <dt>encryption at rest</dt><dd>保存先（ここでは etcd）に書く時点で暗号化する方式。API 経由で読むと復号済みの値が返る。</dd>
+          <dt>RBAC</dt><dd>Role で「どのリソースにどの動詞を許すか」を定義し、ユーザーや ServiceAccount に紐づける認可の仕組み。</dd>
+          <dt>tmpfs</dt><dd>メモリ上に置かれるファイルシステム。kubelet が Secret をマウントするときに使い、ディスクに残さない。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://kubernetes.io/docs/concepts/configuration/secret/">Secrets | Kubernetes</a> — 既定で平文保存であること、Pod 作成権限で読めること、stringData・immutable・tmpfs の扱いまで公式の一次情報。</li>
+          <li><a href="https://kubernetes.io/docs/concepts/security/secrets-good-practices/">Good practices for Kubernetes Secrets</a> — list 権限が中身の取得を意味する点など、RBAC で絞るべき権限の具体例がまとまっている。</li>
+          <li><a href="https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/">Encrypting Confidential Data at Rest</a> — EncryptionConfiguration の書き方、既存データの書き直し、etcdctl での確認手順。</li>
+          <li><a href="https://docs.aws.amazon.com/eks/latest/userguide/envelope-encryption.html">Default envelope encryption for all Kubernetes API Data (Amazon EKS)</a> — マネージドサービスでは保存時暗号化が既定でどう効いているかの具体例。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>

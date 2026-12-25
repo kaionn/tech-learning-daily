@@ -37,7 +37,7 @@
       <div class="chip-row" id="cat-chips">
         <span class="row-label">カテゴリ</span>
         <button class="chip on" data-cat="">すべて</button>
-        <button class="chip" data-cat="container">Container <span class="chip-count">24</span></button>
+        <button class="chip" data-cat="container">Container <span class="chip-count">25</span></button>
         <button class="chip" data-cat="lang">Lang <span class="chip-count">23</span></button>
         <button class="chip" data-cat="network">Network <span class="chip-count">22</span></button>
         <button class="chip" data-cat="db">DB <span class="chip-count">21</span></button>
@@ -63,6 +63,13 @@
 
     <section class="section month" data-month="2026-12">
       <div class="section-title">2026 年 12 月 <span class="count"></span></div>
+      <div class="card" data-cat="container" data-diff="基礎"
+           data-search="secret に入れたはずなのに、なぜパスワードは base64 -d の一発で読めてしまうのか？ secret の base64 は暗号ではなく、etcd にも既定で平文で保存される。encryption at rest が守る範囲と、rbac の list 権限・pod 作成権限という本当の読み取り経路を解説する。" data-terms="base64 / etcd / encryption at rest / RBAC / tmpfs">
+        <h3><a href="2026-12-25.html">Secret に入れたはずなのに、なぜパスワードは base64 -d の一発で読めてしまうのか？</a></h3>
+        <div class="summary">Secret の base64 は暗号ではなく、etcd にも既定で平文で保存される。encryption at rest が守る範囲と、RBAC の list 権限・Pod 作成権限という本当の読み取り経路を解説する。</div>
+        <div class="term-hit"></div>
+        <div class="meta"><span class="tag tag-container">Container</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-25</span></div>
+      </div>
       <div class="card" data-cat="dev" data-diff="基礎"
            data-search="button.tsx を button.tsx に直しただけなのに、なぜ git は何も変わっていないと言い、ci だけが落ちるのか？ macos のファイルシステムは大文字小文字を区別せず git も core.ignorecase で大文字違いを同一視するため、大文字だけの改名は git mv -f で記録しないと linux の ci で初めて壊れる。" data-terms="case-insensitive / case-preserving / インデックス / core.ignoreCase / git mv">
         <h3><a href="2026-12-24.html">Button.tsx を button.tsx に直しただけなのに、なぜ git は何も変わっていないと言い、CI だけが落ちるのか？</a></h3>

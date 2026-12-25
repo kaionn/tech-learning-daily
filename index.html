@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tech Learning Daily — Button.tsx を button.tsx に直しただけなのに、なぜ git は何も変わっていないと言い、CI だけが落ちるのか？</title>
-  <meta name="description" content="macOS のファイルシステムは大文字小文字を区別しないため、git は大文字だけの改名を検出しない。git mv -f で記録しないと、区別する Linux の CI で初めて壊れる。">
+  <title>Tech Learning Daily — Secret に入れたはずなのに、なぜパスワードは base64 -d の一発で読めてしまうのか？</title>
+  <meta name="description" content="Kubernetes の Secret の base64 は暗号ではなく、etcd にも既定で平文で保存される。誰が読めるかを決めるのは RBAC と Pod 作成権限だ。">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Tech Learning Daily">
-  <meta property="og:title" content="Tech Learning Daily — Button.tsx を button.tsx に直しただけなのに、なぜ git は何も変わっていないと言い、CI だけが落ちるのか？">
-  <meta property="og:description" content="macOS のファイルシステムは大文字小文字を区別しないため、git は大文字だけの改名を検出しない。git mv -f で記録しないと、区別する Linux の CI で初めて壊れる。">
+  <meta property="og:title" content="Tech Learning Daily — Secret に入れたはずなのに、なぜパスワードは base64 -d の一発で読めてしまうのか？">
+  <meta property="og:description" content="Kubernetes の Secret の base64 は暗号ではなく、etcd にも既定で平文で保存される。誰が読めるかを決めるのは RBAC と Pod 作成権限だ。">
   <meta property="og:url" content="https://tech-learn.kaion-lab.com/">
   <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -22,128 +22,145 @@
   <div class="container">
     <header>
       <h1>Tech Learning Daily</h1>
-      <div class="date">2026-12-24 (Thu) — 第 160 号</div>
+      <div class="date">2026-12-25 (Fri) — 第 161 号</div>
       <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
     </header>
 
     <article class="article">
       <div class="meta-bar">
-        <span class="tag tag-dev">Dev</span>
+        <span class="tag tag-container">Container</span>
         <span class="difficulty">🌿 基礎</span>
         <span class="read-time">⏱ 約 7 分</span>
       </div>
-      <h2 class="article-title">Button.tsx を button.tsx に直しただけなのに、なぜ git は何も変わっていないと言い、CI だけが落ちるのか？</h2>
-      <p class="lead">命名規則に合わせて、Mac の Finder で <code>Button.tsx</code> を <code>button.tsx</code> にリネームし、import 文も <code>./button</code> に直した。手元のビルドは通る。ところが <code>git status</code> には import を直したファイルしか出てこず、そのまま push すると Linux の CI が「Cannot find module './button'」で落ちる。ファイル名は確かに変えたのに、git はなぜそれに気づかなかったのだろうか。</p>
+      <h2 class="article-title">Secret に入れたはずなのに、なぜパスワードは base64 -d の一発で読めてしまうのか？</h2>
+      <p class="lead">DB のパスワードを ConfigMap ではなく Secret に入れた。名前からして守られている気がする。ところが <code>kubectl get secret db -o yaml</code> に出てきた <code>czNjcjN0</code> を <code>base64 -d</code> に通すと、そのまま <code>s3cr3t</code> が出てくる。Secret は何を秘密にしていて、何を秘密にしていないのだろうか。</p>
 
       <div class="tldr">
         <div class="box-title">🎯 3 行まとめ</div>
         <ul>
-          <li>macOS の標準ファイルシステム（APFS）は大文字小文字を区別しない。<code>Button.tsx</code> と <code>button.tsx</code> は同じファイルとして扱われ、名前の見た目だけが保存される。</li>
-          <li>git はインデックスに記録したパス名でファイルを探すので、<code>Button.tsx</code> を問い合わせても見つかり、変更なしと判断する。<code>core.ignoreCase=true</code> は大文字違いの名前を同じファイルとみなす設定で、新しいファイルとしても拾わない。</li>
-          <li>大文字小文字だけのリネームは <code>git mv -f Button.tsx button.tsx</code> でインデックスに記録する。Linux の CI は大文字小文字を区別するので、記録されていない改名はそこで初めて表に出る。</li>
+          <li>Secret の <code>data</code> にある base64 はバイナリを YAML/JSON に載せるための符号化で、鍵を持たないので誰でも元に戻せる。</li>
+          <li>etcd への保存も既定では平文で、暗号化するには kube-apiserver に <code>--encryption-provider-config</code> を渡す必要がある。ただし暗号化しても API 経由の読み手には平文が返る。</li>
+          <li>実際に「誰が読めるか」を決めるのは RBAC の <code>get</code> / <code>list</code> / <code>watch</code> 権限と、その namespace で Pod を作れる権限である。</li>
         </ul>
       </div>
 
       <section class="body-section">
-        <h3>Mac のファイルシステムは大文字小文字を「保存はするが区別しない」</h3>
-        <p>Apple のドキュメントによれば、macOS の APFS には大文字小文字を区別する版と区別しない版があり、既定は<strong>区別しない版</strong>である。区別しない（case-insensitive）とは、<code>Button.tsx</code> と <code>button.tsx</code> と <code>BUTTON.TSX</code> を同じ 1 つのファイルの名前として扱うことを指す。そのため 1 つのディレクトリにこの 3 つを並べて置くことはできない。</p>
-        <p>一方で APFS は名前の書き方そのものは保存する。これを <strong>case-preserving</strong>（大文字小文字の見た目は保存する）と呼ぶ。Finder で改名すれば <code>ls</code> には <code>button.tsx</code> と表示されるが、<code>cat Button.tsx</code> と打っても同じファイルが開く。見た目は変わり、探し方は変わらない。</p>
-        <p>Linux で一般的なファイルシステム（ext4 など）は大文字小文字を区別する。こちらでは <code>Button.tsx</code> と <code>button.tsx</code> は別のファイルであり、片方しか無ければもう片方を開こうとしても「存在しない」になる。CI のランナーや本番コンテナの多くは Linux なので、同じリポジトリでも Mac と CI でファイル名の解決ルールが違う。</p>
+        <h3>base64 は「暗号」ではなく「梱包」である</h3>
+        <p><strong>base64</strong> とは、任意のバイト列を英数字と <code>+</code> <code>/</code> <code>=</code> だけの文字列に置き換える符号化方式である。変換規則が公開されていて鍵を使わないので、誰でも同じ規則で逆変換できる。暗号化と違い、元に戻すために知らなければならない秘密がそもそも存在しない。</p>
+        <p>それでも Secret の <code>data</code> フィールドが base64 を要求するのは、Secret に入る値が文字列とは限らないからだ。TLS の秘密鍵や Java のキーストアのようなバイナリを YAML や JSON にそのまま書くと、制御文字や不正な UTF-8 が混じって壊れる。base64 はそれを安全に運ぶための梱包材であり、中身を隠すための目隠しではない。</p>
+        <p>人間が書くときに base64 化が面倒なら <code>stringData</code> フィールドを使える。公式ドキュメントによれば、<code>stringData</code> の値は内部で <code>data</code> にマージされ、同じキーが両方にあれば <code>stringData</code> が優先される。保存後に読み出すと <code>data</code> 側に base64 で現れるので、どちらで書いても秘匿性は変わらない。</p>
+<pre class="code">apiVersion: v1
+kind: Secret
+metadata:
+  name: db
+stringData:
+  password: s3cr3t   # 保存後は data.password: czNjcjN0</pre>
       </section>
 
       <section class="body-section">
-        <h3>git はインデックスにある名前でファイルを探しに行く</h3>
-        <p>git が変更を検出する仕組みを確認する。git は最後に <code>git add</code> した時点のファイル一覧を<strong>インデックス</strong>（次のコミットの中身を記録した、パス名とファイル内容の対応表）に持っている。<code>git status</code> はインデックスの各パスについて作業ツリーの同じパスのファイルを調べ、消えていれば「削除」、中身が違えば「変更」と判定する。さらにディレクトリを読み、インデックスに無い名前を「未追跡」として出す。</p>
-        <p>Finder で改名した後も、インデックスには <code>Button.tsx</code> と書かれたままだ。git が <code>Button.tsx</code> を問い合わせると、ファイルシステムは大文字小文字を無視して <code>button.tsx</code> を返す。中身は変わっていないので、git は「変更なし」と判定する。</p>
-        <pre class="diagram">インデックス        作業ツリー（APFS）
-┌────────────┐      ┌────────────┐
-│ Button.tsx │      │ button.tsx │
-└─────┬──────┘      └─────┬──────┘
-      │ 「Button.tsx は？」 │
-      │────────────────────▶│
-      │◀── ある・中身同じ ──│
-      ▼
-  git status: 変更なし
-
-ディレクトリ一覧の button.tsx
-  └─ ignoreCase=true なので
-     Button.tsx と同一視 → 未追跡にしない</pre>
-        <p>残る疑問は、ディレクトリを読んだときに見える <code>button.tsx</code> がなぜ「未追跡」として出ないかである。ここで効くのが <code>core.ignoreCase</code> だ。git のドキュメントは、これを大文字小文字を区別しないファイルシステムで git を動かすための回避策の設定だと説明し、例として「git が <code>Makefile</code> を期待しているところにディレクトリ一覧で <code>makefile</code> が見つかったら、同じファイルとみなし、<code>Makefile</code> として覚え続ける」と書いている。改名が記録されないのは不具合ではなく、この設定どおりの動作である。</p>
-      </section>
-
-      <section class="body-section">
-        <h3>core.ignoreCase は git が自分で決めている</h3>
-        <p><code>core.ignoreCase</code> の既定値は <code>false</code> だが、<code>git init</code> と <code>git clone</code> はリポジトリを作るときにファイルシステムを調べ、必要なら <code>true</code> を設定する。Mac で作ったリポジトリなら、<code>git config core.ignorecase</code> を打つと <code>true</code> が返ることが多い。</p>
-        <p>それなら <code>false</code> に変えれば改名を検出できるように思える。しかしドキュメントは、git はこの変数がファイルシステムに合っていることを前提にしており、変更すると予期しない動作を招くと警告している。区別しないファイルシステムの上で <code>false</code> にすると、git は <code>button.tsx</code> を新しいファイルとして扱い、しかも <code>Button.tsx</code> も問い合わせれば見つかるので削除とはみなさない。そのまま <code>git add .</code> すると、インデックスに 2 つのパスが並んだコミットができうる。Linux で checkout すると両方のファイルが現れ、Mac で checkout すると片方がもう片方を上書きする。</p>
-        <p>正しい直し方は、インデックス側の名前を git 自身に書き換えさせることだ。<code>git mv</code> は作業ツリーのファイルとインデックスのパスを同時に改名する。</p>
-        <pre class="code">git mv -f Button.tsx button.tsx
-git status --short
-# R  Button.tsx -> button.tsx</pre>
-        <p><code>-f</code> は本来「移動先が既に存在しても上書きする」オプションである。区別しないファイルシステムでは移動先 <code>button.tsx</code> が「既に存在する」と見えることがあるため、Microsoft の Azure Repos のドキュメントも大文字小文字の衝突を直す手順として <code>git mv -f</code> を示している。</p>
+        <h3>etcd の中身も、既定では平文で置かれている</h3>
+        <p>Kubernetes のリソースは最終的に <strong>etcd</strong>（クラスタの全状態を保存するキーバリューストア）に書き込まれる。公式ドキュメントは「既定では API サーバーは etcd に平文の表現を保存し、保存時の暗号化は行わない」と明記している。etcd のディスクやバックアップファイルを手に入れた人は、Secret の値をそのまま読める。</p>
+        <p>保存時の暗号化（<strong>encryption at rest</strong>）を有効にするには、kube-apiserver に <code>--encryption-provider-config</code> で設定ファイルを渡す。<code>providers</code> は上から順に意味を持ち、先頭のプロバイダが書き込み時の暗号化に使われる。先頭が <code>identity</code>（何もしない＝平文）のままだと、設定ファイルを置いても新しい書き込みは平文のままになる。</p>
+<pre class="code">apiVersion: apiserver.config.k8s.io/v1
+kind: EncryptionConfiguration
+resources:
+  - resources: [secrets]
+    providers:
+      - aescbc:          # 先頭 = 書き込みに使う
+          keys:
+            - name: key1
+              secret: &lt;32バイト鍵のbase64&gt;
+      - identity: {}     # 暗号化前の古いデータを読むため</pre>
+        <p>設定を入れても、すでに保存済みの Secret は平文のまま残る。公式手順では <code>kubectl get secrets --all-namespaces -o json | kubectl replace -f -</code> で全 Secret を同じ内容で書き直し、新しいプロバイダで再保存させる。etcd を直接覗いて値が <code>k8s:enc:aescbc:v1:</code> で始まっていれば暗号化済みである。マネージドサービスでは事情が異なり、Amazon EKS は Kubernetes 1.28 以降のクラスタで、全 API データを KMS による envelope 暗号化で保存するのが既定になっている。</p>
       </section>
 
       <div class="analogy">
         <div class="box-title">🍱 たとえるなら</div>
-        <p>受付で名前の読み方を区別しない図書館に似ている。台帳に「ボタン」と書いた本の背表紙を「ぼたん」に貼り替えても、受付に「ボタンはありますか」と聞けば同じ本が出てくるので、台帳係は何も変わっていないと思う。台帳の記載を直さない限り、読み方を厳密に区別する別館（Linux）に台帳ごと本を送ると、「ぼたん」を探す人には本が見つからない。</p>
+        <p>Secret は「中身が透けない封筒」に入った書類であって、金庫ではない。封筒（base64）は郵送中に紙が折れないためのもので、開ければ誰でも読める。encryption at rest は「書庫に保管するときだけ金庫に入れる」運用で、書庫の泥棒には効くが、受付に来て「あの書類を見せて」と言える社員には金庫から出して渡してしまう。誰が受付で書類を受け取れるかを決める名簿が RBAC である。</p>
       </div>
 
       <section class="body-section">
-        <h3>ずれは区別するシステムに届いた瞬間に表に出る</h3>
-        <p>冒頭の CI 失敗は、ここまでの仕組みを順につなぐと説明できる。リポジトリに記録されたファイル名は <code>Button.tsx</code> のまま、import 文だけが <code>./button</code> になった。Mac では <code>./button</code> を開こうとすると <code>Button.tsx</code> が見つかるのでビルドが通る。Linux の CI は大文字小文字を区別するので <code>./button</code> に該当するファイルが無く、モジュール解決に失敗する。</p>
-        <p>手元でこのずれを早く見つける手段もある。TypeScript の <code>forceConsistentCasingInFileNames</code> を有効にすると、ディスク上の名前と大文字小文字が違う書き方でファイルを参照したときにエラーを出す。ただし今回のように「ディスク上は <code>button.tsx</code>、git 上は <code>Button.tsx</code>」というずれは、ディスクしか見ない tsc には分からない。最終的な確認は <code>git ls-files</code> でリポジトリに記録された名前を見ることである。</p>
+        <h3>暗号化しても、kubectl get secret には平文が返る</h3>
+        <p>ここで素朴な期待が裏切られる。encryption at rest を有効にすれば <code>kubectl get secret</code> の出力も暗号文になりそうに思える。しかし実際は、API サーバーが etcd から読んだ値を復号してから返すので、出力は以前と同じ base64 の平文である。暗号化が守るのは etcd のディスクとバックアップという「API を通らない経路」だけだ。</p>
+<pre class="diagram">kubectl / Pod の SA
+   │ ① RBAC: get/list 可?
+   ▼
+┌──────────────┐
+│kube-apiserver│ ② 復号して平文で返す
+└──────┬───────┘
+       │ ③ 書込時に先頭の
+       ▼   provider で暗号化
+┌──────────────┐
+│    etcd      │ 既定: 平文のまま
+└──────────────┘ 設定後: k8s:enc:...
+       ▲
+       └ バックアップ・ディスク窃取
+         に効くのは③だけ</pre>
+        <p>したがって API 経由の読み手を絞るのは <strong>RBAC</strong>（ロールに許可する動詞とリソースを列挙して利用者に紐づける認可の仕組み）の仕事になる。公式の Good practices は、<code>list</code> 権限を与えると個別に <code>get</code> しなくても Secret の中身を取得できてしまうと注意している。「一覧を見せるだけ」のつもりで <code>list</code> を許すと、namespace の全 Secret を渡したのと同じになる。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>Secret を読めなくても、Pod を作れれば読める</h3>
+        <p>RBAC で <code>secrets</code> への権限を一切与えていなくても、まだ抜け道がある。公式ドキュメントは「namespace に Pod を作成できる人は、その namespace の任意の Secret を読める。Deployment を作れるといった間接的な権限も含む」と書いている。Pod の manifest に <code>secretKeyRef</code> を書けば、kubelet が自分の権限で Secret を取得してコンテナに渡してくれるからだ。</p>
+<pre class="code">env:
+  - name: LEAK
+    valueFrom:
+      secretKeyRef: { name: db, key: password }
+# command: ["sh","-c","echo $LEAK"] で
+# kubectl logs に値が出る</pre>
+        <p>つまり「開発者には Deployment の作成だけ許し、Secret は見せない」という設計は、同じ namespace の中では成り立たない。本番の Secret を守りたいなら、本番 namespace で Pod を作れる人と経路（CI の ServiceAccount を含む）を絞ることになる。なお kubelet 側は、その Node 上の Pod が必要とする Secret だけを受け取り、ボリュームとしてマウントする場合は <code>tmpfs</code>（メモリ上のファイルシステム）に置いてディスクには書かない。</p>
       </section>
 
       <div class="practical">
         <div class="box-title">💼 実務でどう出会うか</div>
-        <p>React のコンポーネントを PascalCase から kebab-case に揃える、Ruby や Go のファイル名規約に合わせる、といったリファクタリングで踏みやすい。症状は「手元と CI で結果が違う」「別の人が clone すると import が解決できない」という形で現れ、エディタ上は正しく見えるので原因に気づきにくい。ファイル名の大文字小文字を変える PR では、<code>git status</code> に <code>R</code>（rename）が出ているかを確認する習慣をつけると防げる。ブランチ名も同じ問題を抱える。git はブランチをファイルとして保存するため、<code>feature/Login</code> と <code>feature/login</code> が両方あると Mac や Windows で fetch などが失敗しうる。ブランチ名は小文字に統一しておくと安全である。</p>
+        <p>最も多い事故は、Secret の YAML をそのまま Git にコミットすることだ。base64 なので一見読めず、レビューで素通りしやすい。リポジトリには置かず、External Secrets Operator や公式が紹介する Secrets Store CSI Driver で AWS Secrets Manager などの外部ストアから注入するか、暗号化した形で保存する Sealed Secrets や SOPS を使う。権限設計では、人間に <code>secrets</code> の <code>list</code> / <code>watch</code> を渡していないか、本番 namespace で Pod を作れるのは誰かを <code>kubectl auth can-i</code> で確認する。セルフホストのクラスタなら <code>--encryption-provider-config</code> が設定されているかも見ておく。</p>
       </div>
 
       <div class="hands-on">
         <div class="box-title">⌨️ 手を動かす（5 分）</div>
-        <p>Mac で、ファイルシステムが大文字小文字を区別しないこと、git が普通のリネームを検出しないこと、<code>git mv -f</code> なら記録されることを確かめる。</p>
-        <pre class="code">mkdir /tmp/case-demo &amp;&amp; cd /tmp/case-demo
-git init -q
-git config core.ignorecase
-echo 'export const Button = 1' &gt; Button.tsx
-git add Button.tsx &amp;&amp; git commit -qm init
-mv Button.tsx button.tsx
-ls
-cat BUTTON.TSX
-git status --short
-git ls-files
-git mv -f Button.tsx button.tsx
-git status --short
-git ls-files</pre>
-        <p><code>git config core.ignorecase</code> は <code>true</code> を返すはずだ。<code>ls</code> には <code>button.tsx</code> と出るのに <code>cat BUTTON.TSX</code> でも中身が読める。<code>mv</code> 直後の <code>git status --short</code> は何も出さず、<code>git ls-files</code> は <code>Button.tsx</code> のままである。<code>git mv -f</code> の後に初めて <code>R  Button.tsx -&gt; button.tsx</code> が現れ、<code>git ls-files</code> も <code>button.tsx</code> に変わる。</p>
+        <p>kind のクラスタで Secret を作り、API と etcd の両方から平文が見えることを確かめる（Docker と kind が必要）。</p>
+        <pre class="code">kind create cluster
+kubectl create secret generic db --from-literal=password=s3cr3t
+kubectl get secret db -o jsonpath='{.data.password}'; echo
+kubectl get secret db -o jsonpath='{.data.password}' | base64 -d; echo
+kubectl -n kube-system exec etcd-kind-control-plane -- etcdctl \
+  --endpoints=https://127.0.0.1:2379 \
+  --cacert=/etc/kubernetes/pki/etcd/ca.crt \
+  --cert=/etc/kubernetes/pki/etcd/server.crt \
+  --key=/etc/kubernetes/pki/etcd/server.key \
+  get /registry/secrets/default/db | grep -a s3cr3t
+kubectl auth can-i get secrets --as=system:serviceaccount:default:default
+kind delete cluster</pre>
+        <p>3 行目は <code>czNjcjN0</code>、4 行目は <code>s3cr3t</code> を表示する。etcdctl の出力（Protocol Buffers のバイナリ）にも <code>s3cr3t</code> がそのまま含まれ、<code>grep</code> がヒットする。暗号化を設定していない etcd では値が平文で置かれている証拠である。最後の <code>can-i</code> は <code>no</code> を返し、default の ServiceAccount 自身には Secret を読む権限がないことが分かる。</p>
       </div>
 
       <div class="misconceptions">
         <div class="box-title">🙅 よくある誤解</div>
         <ul>
-          <li><span class="wrong">git が大文字小文字を区別しないツールだから改名を拾わない</span> — git 自体は大文字小文字を区別して名前を記録する。拾わないのは、区別しないファイルシステムに合わせて <code>core.ignoreCase=true</code> が設定され、大文字違いを同じファイルとみなしているからである。</li>
-          <li><span class="wrong"><code>git config core.ignorecase false</code> にすれば Mac でも Linux と同じに動く</span> — ファイルシステムが区別しない事実は変わらない。git の認識とファイルシステムの動作がずれ、大文字違いのパスが 2 つインデックスに入るなど別の問題を招きうる。</li>
-          <li><span class="wrong">手元でビルドが通ったなら CI でも通る</span> — Mac のビルドはファイルシステムが大文字小文字を吸収した結果で通っていることがある。区別する Linux 上では、import の書き方とリポジトリのファイル名が一字でも違えば失敗する。</li>
+          <li><span class="wrong">Secret は base64 で暗号化されている</span> — base64 は鍵のない可逆な符号化で、バイナリを YAML/JSON に載せるためのもの。秘匿性はゼロである。</li>
+          <li><span class="wrong">encryption at rest を有効にすれば kubectl からも中身が見えなくなる</span> — API サーバーが復号して返すので、権限のある読み手には平文が見える。守られるのは etcd のディスクとバックアップである。</li>
+          <li><span class="wrong">secrets への権限を与えなければ Secret は読まれない</span> — 同じ namespace で Pod や Deployment を作れる人は、Pod に Secret を渡させることで値を取り出せる。</li>
         </ul>
       </div>
 
       <div class="glossary">
         <div class="box-title">📖 用語ミニ辞典</div>
         <dl>
-          <dt>case-insensitive</dt><dd>ファイル名の大文字と小文字を区別せず、同じ名前として扱う性質。macOS の APFS の既定。</dd>
-          <dt>case-preserving</dt><dd>区別はしないが、作成・改名時に書いた大文字小文字の見た目はそのまま保存する性質。</dd>
-          <dt>インデックス</dt><dd>次のコミットに入るパス名とファイル内容の対応表。git status は作業ツリーをこれと比べる。</dd>
-          <dt>core.ignoreCase</dt><dd>大文字違いのファイル名を同じファイルとみなす git の設定。init / clone 時に git がファイルシステムを調べて設定する。</dd>
-          <dt>git mv</dt><dd>作業ツリーのファイルとインデックスのパスを同時に改名するコマンド。-f は移動先が存在しても上書きする。</dd>
+          <dt>base64</dt><dd>任意のバイト列を 64 種類の文字で表す可逆な符号化。鍵を使わないので暗号ではない。</dd>
+          <dt>etcd</dt><dd>Kubernetes の全リソースの状態を保存する分散キーバリューストア。</dd>
+          <dt>encryption at rest</dt><dd>保存先（ここでは etcd）に書く時点で暗号化する方式。API 経由で読むと復号済みの値が返る。</dd>
+          <dt>RBAC</dt><dd>Role で「どのリソースにどの動詞を許すか」を定義し、ユーザーや ServiceAccount に紐づける認可の仕組み。</dd>
+          <dt>tmpfs</dt><dd>メモリ上に置かれるファイルシステム。kubelet が Secret をマウントするときに使い、ディスクに残さない。</dd>
         </dl>
       </div>
 
       <div class="further-reading">
         <div class="box-title">🔗 もっと深く</div>
         <ul>
-          <li><a href="https://git-scm.com/docs/git-config#Documentation/git-config.txt-coreignoreCase">git-config — core.ignoreCase</a> — Makefile / makefile の例と、値を変えるべきでない理由が公式に書かれている。</li>
-          <li><a href="https://learn.microsoft.com/en-us/azure/devops/repos/git/case-sensitivity">Case sensitivity - Azure Repos</a> — 大文字違いのファイル・フォルダ・ブランチ名が起こす問題と、git mv -f による直し方の整理。</li>
-          <li><a href="https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/APFS_Guide/FAQ/FAQ.html">Apple File System Guide — FAQ</a> — APFS が macOS では case-insensitive を既定とし、名前の見た目は保存することを Apple 自身が説明している。</li>
-          <li><a href="https://www.typescriptlang.org/tsconfig/forceConsistentCasingInFileNames.html">TSConfig — forceConsistentCasingInFileNames</a> — 大文字小文字の違う import をコンパイル時に検出するオプション。</li>
+          <li><a href="https://kubernetes.io/docs/concepts/configuration/secret/">Secrets | Kubernetes</a> — 既定で平文保存であること、Pod 作成権限で読めること、stringData・immutable・tmpfs の扱いまで公式の一次情報。</li>
+          <li><a href="https://kubernetes.io/docs/concepts/security/secrets-good-practices/">Good practices for Kubernetes Secrets</a> — list 権限が中身の取得を意味する点など、RBAC で絞るべき権限の具体例がまとまっている。</li>
+          <li><a href="https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/">Encrypting Confidential Data at Rest</a> — EncryptionConfiguration の書き方、既存データの書き直し、etcdctl での確認手順。</li>
+          <li><a href="https://docs.aws.amazon.com/eks/latest/userguide/envelope-encryption.html">Default envelope encryption for all Kubernetes API Data (Amazon EKS)</a> — マネージドサービスでは保存時暗号化が既定でどう効いているかの具体例。</li>
         </ul>
       </div>
     </article>
@@ -151,6 +168,11 @@ git ls-files</pre>
     <!-- recent:start -->
     <section class="section recent-articles">
       <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-12-24.html">Button.tsx を button.tsx に直しただけなのに、なぜ git は何も変わっていないと言い、CI だけが落ちるのか？</a></h3>
+        <div class="summary">macOS のファイルシステムは大文字小文字を区別せず git も core.ignoreCase で大文字違いを同一視するため、大文字だけの改名は git mv -f で記録しないと Linux の CI で初めて壊れる。</div>
+        <div class="meta"><span class="tag tag-dev">Dev</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-24</span></div>
+      </div>
       <div class="card">
         <h3><a href="archive/2026-12-23.html">ジョブを 1 件ずつ取り出しているのに、なぜ 2 つのワーカーが同じジョブを処理するのか？</a></h3>
         <div class="summary">普通の SELECT はロックを取らないので SELECT と UPDATE の隙間で二重取りが起きる。FOR UPDATE の待ち行列、SKIP LOCKED の追い越しと代償、Solid Queue のハートビートまでを解説する。</div>
@@ -165,11 +187,6 @@ git ls-files</pre>
         <h3><a href="archive/2026-12-21.html">resp.Body.Close() も書いたのに、なぜ Go の HTTP クライアントは毎回新しい TCP 接続を張るのか？</a></h3>
         <div class="summary">Go の http.Client は HTTP/1 の本文を読み残して閉じた接続と、ホストごとのアイドル上限（既定 2 本）を超えた接続を捨てる。その 2 つの経路と、MaxIdleConnsPerHost・httptrace での確かめ方を解説する。</div>
         <div class="meta"><span class="tag tag-network">Network</span><span>🌿 基礎</span><span>⏱ 約 8 分</span><span>2026-12-21</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-12-20.html">数字の配列を sort() しただけなのに、なぜ JS は 10 を 9 より前に並べるのか？</a></h3>
-        <div class="summary">比較関数を渡さない sort() は要素を文字列にして UTF-16 コード単位の順に比べるため 10 が 9 より前に来る。a - b の比較関数、真偽値を返す比較関数の落とし穴、in-place と安定性、Intl.Collator の numeric まで解説する。</div>
-        <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-20</span></div>
       </div>
       <div class="recent-more"><a href="archive/">アーカイブですべて見る →</a></div>
     </section>
