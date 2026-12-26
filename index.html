@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tech Learning Daily — Secret に入れたはずなのに、なぜパスワードは base64 -d の一発で読めてしまうのか？</title>
-  <meta name="description" content="Kubernetes の Secret の base64 は暗号ではなく、etcd にも既定で平文で保存される。誰が読めるかを決めるのは RBAC と Pod 作成権限だ。">
+  <title>Tech Learning Daily — NAT が接続を忘れたらすぐエラーになるはずが、なぜ DB クエリは 15 分も固まるのか？（NAT アイドルタイムアウト続編）</title>
+  <meta name="description" content="接続を忘れた NAT やファイアウォールが RST を返さず黙って捨てると、TCP は再送を約 15 分続ける。keepalive と tcp_user_timeout で待ちに上限を付ける。">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Tech Learning Daily">
-  <meta property="og:title" content="Tech Learning Daily — Secret に入れたはずなのに、なぜパスワードは base64 -d の一発で読めてしまうのか？">
-  <meta property="og:description" content="Kubernetes の Secret の base64 は暗号ではなく、etcd にも既定で平文で保存される。誰が読めるかを決めるのは RBAC と Pod 作成権限だ。">
+  <meta property="og:title" content="Tech Learning Daily — NAT が接続を忘れたらすぐエラーになるはずが、なぜ DB クエリは 15 分も固まるのか？（NAT アイドルタイムアウト続編）">
+  <meta property="og:description" content="接続を忘れた NAT やファイアウォールが RST を返さず黙って捨てると、TCP は再送を約 15 分続ける。keepalive と tcp_user_timeout で待ちに上限を付ける。">
   <meta property="og:url" content="https://tech-learn.kaion-lab.com/">
   <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -22,145 +22,125 @@
   <div class="container">
     <header>
       <h1>Tech Learning Daily</h1>
-      <div class="date">2026-12-25 (Fri) — 第 161 号</div>
+      <div class="date">2026-12-26 (Sat) — 第 162 号</div>
       <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
     </header>
 
     <article class="article">
       <div class="meta-bar">
-        <span class="tag tag-container">Container</span>
+        <span class="tag tag-network">Network</span>
         <span class="difficulty">🌿 基礎</span>
-        <span class="read-time">⏱ 約 7 分</span>
+        <span class="read-time">⏱ 約 8 分</span>
       </div>
-      <h2 class="article-title">Secret に入れたはずなのに、なぜパスワードは base64 -d の一発で読めてしまうのか？</h2>
-      <p class="lead">DB のパスワードを ConfigMap ではなく Secret に入れた。名前からして守られている気がする。ところが <code>kubectl get secret db -o yaml</code> に出てきた <code>czNjcjN0</code> を <code>base64 -d</code> に通すと、そのまま <code>s3cr3t</code> が出てくる。Secret は何を秘密にしていて、何を秘密にしていないのだろうか。</p>
+      <h2 class="article-title">NAT が接続を忘れたらすぐエラーになるはずが、なぜ DB クエリは 15 分も固まるのか？（NAT アイドルタイムアウト続編）</h2>
+      <p class="lead">12 月 16 日の記事では、AWS の NAT ゲートウェイが 350 秒無通信の接続を表から消し、次に使うと RST が返って <code>ECONNRESET</code> で即座に落ちる話をした。ところが別の環境では、朝いちばんのクエリがエラーすら出さずに十数分固まり、最後に「connection timed out」で落ちる。リトライすると一瞬で動く。あの十数分のあいだ、接続はいったい何を待っていたのか。</p>
 
       <div class="tldr">
         <div class="box-title">🎯 3 行まとめ</div>
         <ul>
-          <li>Secret の <code>data</code> にある base64 はバイナリを YAML/JSON に載せるための符号化で、鍵を持たないので誰でも元に戻せる。</li>
-          <li>etcd への保存も既定では平文で、暗号化するには kube-apiserver に <code>--encryption-provider-config</code> を渡す必要がある。ただし暗号化しても API 経由の読み手には平文が返る。</li>
-          <li>実際に「誰が読めるか」を決めるのは RBAC の <code>get</code> / <code>list</code> / <code>watch</code> 権限と、その namespace で Pod を作れる権限である。</li>
+          <li>NAT やファイアウォールが接続を表から消したとき、RST を返さず黙ってパケットを捨てる装置だと、両端の OS は接続が死んだことを知る手段がない</li>
+          <li>消された接続にクエリを送ると、パケットは途中で捨てられ、送信側の TCP は応答を待ちながら再送を繰り返す。Linux の既定では諦めるまで約 15 分かかる</li>
+          <li>keepalive は無通信の間しか働かないので、送信後の再送待ちには <code>tcp_user_timeout</code> で上限を付ける。DB 側の <code>statement_timeout</code> も、接続確立用の <code>connect_timeout</code> も効かない</li>
         </ul>
       </div>
 
       <section class="body-section">
-        <h3>base64 は「暗号」ではなく「梱包」である</h3>
-        <p><strong>base64</strong> とは、任意のバイト列を英数字と <code>+</code> <code>/</code> <code>=</code> だけの文字列に置き換える符号化方式である。変換規則が公開されていて鍵を使わないので、誰でも同じ規則で逆変換できる。暗号化と違い、元に戻すために知らなければならない秘密がそもそも存在しない。</p>
-        <p>それでも Secret の <code>data</code> フィールドが base64 を要求するのは、Secret に入る値が文字列とは限らないからだ。TLS の秘密鍵や Java のキーストアのようなバイナリを YAML や JSON にそのまま書くと、制御文字や不正な UTF-8 が混じって壊れる。base64 はそれを安全に運ぶための梱包材であり、中身を隠すための目隠しではない。</p>
-        <p>人間が書くときに base64 化が面倒なら <code>stringData</code> フィールドを使える。公式ドキュメントによれば、<code>stringData</code> の値は内部で <code>data</code> にマージされ、同じキーが両方にあれば <code>stringData</code> が優先される。保存後に読み出すと <code>data</code> 側に base64 で現れるので、どちらで書いても秘匿性は変わらない。</p>
-<pre class="code">apiVersion: v1
-kind: Secret
-metadata:
-  name: db
-stringData:
-  password: s3cr3t   # 保存後は data.password: czNjcjN0</pre>
+        <h3>TCP 接続は「両端が覚えているだけ」の約束である</h3>
+        <p>TCP の接続とは、回線のどこかに張られた線ではない。クライアントとサーバーの OS がそれぞれ「相手の IP とポート、次に送る番号、次に受け取る番号」を記憶しているだけの状態である。データを送らない間、線には何も流れていない。だから一晩何も送らなくても、両端の OS から見て接続は <code>ESTABLISHED</code>（確立済み）のまま残り続ける。</p>
+        <p>この設計のおかげで、無通信の接続は帯域を一切使わない。代わりに、相手がまだ生きているかどうかを知る手段もない。相手の電源が落ちても、間の経路が変わっても、こちらから何かを送ってみるまで OS は何も気づかない。</p>
       </section>
 
       <section class="body-section">
-        <h3>etcd の中身も、既定では平文で置かれている</h3>
-        <p>Kubernetes のリソースは最終的に <strong>etcd</strong>（クラスタの全状態を保存するキーバリューストア）に書き込まれる。公式ドキュメントは「既定では API サーバーは etcd に平文の表現を保存し、保存時の暗号化は行わない」と明記している。etcd のディスクやバックアップファイルを手に入れた人は、Secret の値をそのまま読める。</p>
-        <p>保存時の暗号化（<strong>encryption at rest</strong>）を有効にするには、kube-apiserver に <code>--encryption-provider-config</code> で設定ファイルを渡す。<code>providers</code> は上から順に意味を持ち、先頭のプロバイダが書き込み時の暗号化に使われる。先頭が <code>identity</code>（何もしない＝平文）のままだと、設定ファイルを置いても新しい書き込みは平文のままになる。</p>
-<pre class="code">apiVersion: apiserver.config.k8s.io/v1
-kind: EncryptionConfiguration
-resources:
-  - resources: [secrets]
-    providers:
-      - aescbc:          # 先頭 = 書き込みに使う
-          keys:
-            - name: key1
-              secret: &lt;32バイト鍵のbase64&gt;
-      - identity: {}     # 暗号化前の古いデータを読むため</pre>
-        <p>設定を入れても、すでに保存済みの Secret は平文のまま残る。公式手順では <code>kubectl get secrets --all-namespaces -o json | kubectl replace -f -</code> で全 Secret を同じ内容で書き直し、新しいプロバイダで再保存させる。etcd を直接覗いて値が <code>k8s:enc:aescbc:v1:</code> で始まっていれば暗号化済みである。マネージドサービスでは事情が異なり、Amazon EKS は Kubernetes 1.28 以降のクラスタで、全 API データを KMS による envelope 暗号化で保存するのが既定になっている。</p>
+        <h3>途中の箱が忘れたとき、RST を返すか黙って捨てるか</h3>
+        <p>ところが実際の経路には、接続を覚えている第三者が挟まっていることが多い。前回扱った <strong>NAT</strong>（アドレスを書き換える装置）に加え、許可した接続の戻りパケットだけを通す <strong>ステートフルファイアウォール</strong>（接続の状態を表で管理する防火壁）もそうだ。どちらも一定時間無通信の行を表から消す（<strong>アイドルタイムアウト</strong>）。行を消す瞬間、両端には何も通知されない。</p>
+<pre class="diagram"> App         NAT/FW          DB
+  │ ─ query ─▶ │ ───────────▶ │
+  │ ◀───────── │ ◀─ result ── │
+  │            │              │
+  │  (idle all night)         │
+  │      entry deleted        │
+  │            │              │
+  │ ─ query ─▶ x  dropped     │
+  │ ─ retry ─▶ x              │
+  │ ─ retry ─▶ x  (~15 min)   │
+  ▼ ETIMEDOUT                 ▼</pre>
+        <p>違いが出るのは、行が消えた後に続きのパケットが来たときだ。AWS の NAT ゲートウェイは RST（接続を強制終了させる合図）を返すと明記しており、アプリはすぐ <code>connection reset by peer</code> で失敗して新しい接続を張り直せる。一方、表にないパケットを何も返さずに捨てる装置もある。これを <strong>サイレントドロップ</strong> と呼ぶ。冒頭のような長い固まり方をするのは、上の図のようにサイレントドロップする装置を経由しているときだ。RST のほうが乱暴に見えて、実はアプリにとっては親切なのである。</p>
       </section>
 
       <div class="analogy">
         <div class="box-title">🍱 たとえるなら</div>
-        <p>Secret は「中身が透けない封筒」に入った書類であって、金庫ではない。封筒（base64）は郵送中に紙が折れないためのもので、開ければ誰でも読める。encryption at rest は「書庫に保管するときだけ金庫に入れる」運用で、書庫の泥棒には効くが、受付に来て「あの書類を見せて」と言える社員には金庫から出して渡してしまう。誰が受付で書類を受け取れるかを決める名簿が RBAC である。</p>
+        <p>マンションの受付に「1203 号室宛の荷物は A さんへ」と書いた転送表があり、管理人は半年動きのない行を何も言わずに消す。A さんも差出人も、表が消えたことを知らない。次に送った荷物は受付で処分され、差出人は「届いた」の返事を待って何度も送り直す。いつ諦めるかは差出人側の決まりで決まる。</p>
       </div>
 
       <section class="body-section">
-        <h3>暗号化しても、kubectl get secret には平文が返る</h3>
-        <p>ここで素朴な期待が裏切られる。encryption at rest を有効にすれば <code>kubectl get secret</code> の出力も暗号文になりそうに思える。しかし実際は、API サーバーが etcd から読んだ値を復号してから返すので、出力は以前と同じ base64 の平文である。暗号化が守るのは etcd のディスクとバックアップという「API を通らない経路」だけだ。</p>
-<pre class="diagram">kubectl / Pod の SA
-   │ ① RBAC: get/list 可?
-   ▼
-┌──────────────┐
-│kube-apiserver│ ② 復号して平文で返す
-└──────┬───────┘
-       │ ③ 書込時に先頭の
-       ▼   provider で暗号化
-┌──────────────┐
-│    etcd      │ 既定: 平文のまま
-└──────────────┘ 設定後: k8s:enc:...
-       ▲
-       └ バックアップ・ディスク窃取
-         に効くのは③だけ</pre>
-        <p>したがって API 経由の読み手を絞るのは <strong>RBAC</strong>（ロールに許可する動詞とリソースを列挙して利用者に紐づける認可の仕組み）の仕事になる。公式の Good practices は、<code>list</code> 権限を与えると個別に <code>get</code> しなくても Secret の中身を取得できてしまうと注意している。「一覧を見せるだけ」のつもりで <code>list</code> を許すと、namespace の全 Secret を渡したのと同じになる。</p>
+        <h3>なぜ「15 分」なのか：TCP の再送はあきらめが悪い</h3>
+        <p>送ったデータに相手から受領確認（ACK）が返らないと、TCP は一時的なパケット落ちだと考えて同じデータを送り直す。待ち時間は <strong>RTO</strong>（再送タイムアウト、次の再送までの待ち時間）と呼ばれ、再送のたびに倍に伸びる。一時的な混雑なら少し待てば回復するはずなので、すぐ諦めないのは TCP として正しい振る舞いである。</p>
+        <p>Linux で何回まで粘るかを決めるのが <code>net.ipv4.tcp_retries2</code> だ。カーネルのドキュメントによれば、既定値 15 では理論上 924.6 秒、つまり約 15 分でようやく接続を捨て、アプリに <code>ETIMEDOUT</code> を返す。冒頭の「十数分待って timed out、リトライは一瞬」はこの再送の待ち時間であり、リトライが速いのは新しい接続が NAT の表に新しい行を作るからだ。</p>
+        <p>ここで素朴に「DB 側の <code>statement_timeout</code> を短くしておけば防げる」と思うかもしれない。しかし実際は効かない。クエリのパケットは DB まで届いていないので、DB から見ればクエリはまだ始まってすらいない。待っているのはクライアント OS の TCP であり、手を打つべきなのもクライアント側である。</p>
       </section>
 
       <section class="body-section">
-        <h3>Secret を読めなくても、Pod を作れれば読める</h3>
-        <p>RBAC で <code>secrets</code> への権限を一切与えていなくても、まだ抜け道がある。公式ドキュメントは「namespace に Pod を作成できる人は、その namespace の任意の Secret を読める。Deployment を作れるといった間接的な権限も含む」と書いている。Pod の manifest に <code>secretKeyRef</code> を書けば、kubelet が自分の権限で Secret を取得してコンテナに渡してくれるからだ。</p>
-<pre class="code">env:
-  - name: LEAK
-    valueFrom:
-      secretKeyRef: { name: db, key: password }
-# command: ["sh","-c","echo $LEAK"] で
-# kubectl logs に値が出る</pre>
-        <p>つまり「開発者には Deployment の作成だけ許し、Secret は見せない」という設計は、同じ namespace の中では成り立たない。本番の Secret を守りたいなら、本番 namespace で Pod を作れる人と経路（CI の ServiceAccount を含む）を絞ることになる。なお kubelet 側は、その Node 上の Pod が必要とする Secret だけを受け取り、ボリュームとしてマウントする場合は <code>tmpfs</code>（メモリ上のファイルシステム）に置いてディスクには書かない。</p>
+        <h3>keepalive で行を守り、tcp_user_timeout で待ちを切る</h3>
+        <p>1 つ目の対策は、前回も触れた <strong>TCP keepalive</strong>（無通信の接続に空の確認パケットを定期的に送る仕組み）だ。中間装置のアイドルタイムアウトより短い間隔で打てば行は消えない。今回の文脈で効いてくるのはもう 1 つの役割で、行がすでに消えていても、確認に返事がなければクエリを送る前に接続を死んだと判定して捨てられる。Linux の既定は 7200 秒（2 時間）無通信で確認を始め、75 秒間隔で 9 回応答がなければ切る設定なので、明示的に短くしない限りどちらの役割もほとんど果たさない。</p>
+        <p>PostgreSQL のクライアントライブラリ libpq は keepalive を既定で有効にしているが、間隔は 0（OS の既定値）なので、上の 2 時間がそのまま使われる。接続パラメータで短くすると挙動が変わる。Rails なら <code>database.yml</code> に書いた libpq のパラメータがそのまま渡る。</p>
+<pre class="code"># config/database.yml（production）
+  keepalives_idle: 60       # 無通信 60 秒で確認を開始
+  keepalives_interval: 10   # 応答なしなら 10 秒ごとに再確認
+  keepalives_count: 5       # 5 回無応答で接続を捨てる
+  tcp_user_timeout: 30000   # 未確認データを最大 30 秒で諦める</pre>
+        <p>2 つ目の対策が最終行の <code>tcp_user_timeout</code>（ミリ秒）だ。keepalive は無通信の間だけ働く仕組みなので、クエリを送って再送中になった接続には効かない。<code>tcp_user_timeout</code> は Linux 2.6.37 以降の <code>TCP_USER_TIMEOUT</code> オプションを設定し、送ったデータが確認されないまま指定時間を過ぎたら、<code>tcp_retries2</code> の 15 分を待たずに接続を閉じて <code>ETIMEDOUT</code> を返させる。上の例なら最悪でも 30 秒で失敗し、アプリやプールは新しい接続でやり直せる。短くしすぎると、一時的な経路の揺れでまだ生きている接続まで切ってしまう点には注意がいる。</p>
+        <p>言語によって既定値が違う点も押さえておきたい。Go の <code>net.Dialer</code> は <code>KeepAlive</code> を 0 のままにすると 15 秒間隔の keepalive を有効にする（ドキュメントでは「currently 15 seconds」）。同じ経路でも、Go のサービスは平気で Ruby のワーカーだけ朝に固まる、という差はこの既定値の違いから生まれる。</p>
       </section>
 
       <div class="practical">
         <div class="box-title">💼 実務でどう出会うか</div>
-        <p>最も多い事故は、Secret の YAML をそのまま Git にコミットすることだ。base64 なので一見読めず、レビューで素通りしやすい。リポジトリには置かず、External Secrets Operator や公式が紹介する Secrets Store CSI Driver で AWS Secrets Manager などの外部ストアから注入するか、暗号化した形で保存する Sealed Secrets や SOPS を使う。権限設計では、人間に <code>secrets</code> の <code>list</code> / <code>watch</code> を渡していないか、本番 namespace で Pod を作れるのは誰かを <code>kubectl auth can-i</code> で確認する。セルフホストのクラスタなら <code>--encryption-provider-config</code> が設定されているかも見ておく。</p>
+        <p>典型的なのは、夜間や週末に止まるバッチや社内ツール、トラフィックの少ないステージング環境で「朝いちばんだけ遅い・落ちる」症状だ。プライベートサブネットから NAT 越しに外部 API や外部 DB に接続している構成、オンプレとクラウドの間にファイアウォールがある構成で起きやすい。調べるときは、待ち時間が 15 分前後に揃っていないか（再送の上限）、エラーが <code>ETIMEDOUT</code> と <code>ECONNRESET</code> のどちらか（黙って捨てる装置か、RST を返す装置か）を見る。経路上の装置のアイドルタイムアウトを確認し、それより短い keepalive と、許容できる待ち時間ぶんの <code>tcp_user_timeout</code> を設定するのが基本線である。</p>
       </div>
 
       <div class="hands-on">
         <div class="box-title">⌨️ 手を動かす（5 分）</div>
-        <p>kind のクラスタで Secret を作り、API と etcd の両方から平文が見えることを確かめる（Docker と kind が必要）。</p>
-        <pre class="code">kind create cluster
-kubectl create secret generic db --from-literal=password=s3cr3t
-kubectl get secret db -o jsonpath='{.data.password}'; echo
-kubectl get secret db -o jsonpath='{.data.password}' | base64 -d; echo
-kubectl -n kube-system exec etcd-kind-control-plane -- etcdctl \
-  --endpoints=https://127.0.0.1:2379 \
-  --cacert=/etc/kubernetes/pki/etcd/ca.crt \
-  --cert=/etc/kubernetes/pki/etcd/server.crt \
-  --key=/etc/kubernetes/pki/etcd/server.key \
-  get /registry/secrets/default/db | grep -a s3cr3t
-kubectl auth can-i get secrets --as=system:serviceaccount:default:default
-kind delete cluster</pre>
-        <p>3 行目は <code>czNjcjN0</code>、4 行目は <code>s3cr3t</code> を表示する。etcdctl の出力（Protocol Buffers のバイナリ）にも <code>s3cr3t</code> がそのまま含まれ、<code>grep</code> がヒットする。暗号化を設定していない etcd では値が平文で置かれている証拠である。最後の <code>can-i</code> は <code>no</code> を返し、default の ServiceAccount 自身には Secret を読む権限がないことが分かる。</p>
+        <p>Docker のコンテナ内で TCP 接続を 1 本張り、途中で <code>iptables</code> によってパケットを黙って捨てさせる。「中間装置が行を忘れた」状態の再現である。</p>
+<pre class="code">docker run --rm -it --cap-add NET_ADMIN alpine sh
+
+# 以下はコンテナ内で実行
+apk add -q iptables iproute2 netcat-openbsd
+sysctl net.ipv4.tcp_keepalive_time net.ipv4.tcp_retries2
+nc -lk 9000 &gt;/dev/null &amp;
+mkfifo /tmp/f; nc 127.0.0.1 9000 &lt; /tmp/f &amp; exec 3&gt;/tmp/f
+iptables -A INPUT -p tcp --dport 9000 -j DROP
+echo hello &gt;&amp;3
+sleep 5; ss -tno state established '( dport = :9000 )'
+sleep 20; ss -tno state established '( dport = :9000 )'</pre>
+        <p><code>sysctl</code> は <code>7200</code> と <code>15</code> を表示するはずだ。<code>ss</code> の出力では <code>Send-Q</code> に送ったが確認されていない 6 バイト（<code>hello</code> と改行）が残り、<code>timer:(on,1.5sec,4)</code> のように再送タイマーと再送回数が表示される。20 秒後にもう一度見ると、再送回数が増え、次の再送までの待ち時間が伸びている。接続はまだ <code>ESTABLISHED</code> のままで、OS は相手が消えたことに気づいていない。</p>
       </div>
 
       <div class="misconceptions">
         <div class="box-title">🙅 よくある誤解</div>
         <ul>
-          <li><span class="wrong">Secret は base64 で暗号化されている</span> — base64 は鍵のない可逆な符号化で、バイナリを YAML/JSON に載せるためのもの。秘匿性はゼロである。</li>
-          <li><span class="wrong">encryption at rest を有効にすれば kubectl からも中身が見えなくなる</span> — API サーバーが復号して返すので、権限のある読み手には平文が見える。守られるのは etcd のディスクとバックアップである。</li>
-          <li><span class="wrong">secrets への権限を与えなければ Secret は読まれない</span> — 同じ namespace で Pod や Deployment を作れる人は、Pod に Secret を渡させることで値を取り出せる。</li>
+          <li><span class="wrong">相手と通信できなくなったら、TCP はすぐ切断を知らせてくれる</span> — 無通信の接続は両端が状態を覚えているだけなので、何かを送るまで異常は分からない。送った後も、再送の上限に達するまでは接続を生きているものとして扱う</li>
+          <li><span class="wrong">DB の <code>statement_timeout</code> やサーバー側の設定で固まりを防げる</span> — 固まっている間、クエリは DB に届いていない。待っているのはクライアントの TCP なので、keepalive や <code>tcp_user_timeout</code> はクライアント側で設定する</li>
+          <li><span class="wrong"><code>connect_timeout</code> を短くしてあるから長くは固まらない</span> — libpq の <code>connect_timeout</code> は接続を確立するまでの待ち時間で、確立済みの接続で送ったデータの再送には関係しない。そちらの上限は <code>tcp_user_timeout</code> で付ける</li>
         </ul>
       </div>
 
       <div class="glossary">
         <div class="box-title">📖 用語ミニ辞典</div>
         <dl>
-          <dt>base64</dt><dd>任意のバイト列を 64 種類の文字で表す可逆な符号化。鍵を使わないので暗号ではない。</dd>
-          <dt>etcd</dt><dd>Kubernetes の全リソースの状態を保存する分散キーバリューストア。</dd>
-          <dt>encryption at rest</dt><dd>保存先（ここでは etcd）に書く時点で暗号化する方式。API 経由で読むと復号済みの値が返る。</dd>
-          <dt>RBAC</dt><dd>Role で「どのリソースにどの動詞を許すか」を定義し、ユーザーや ServiceAccount に紐づける認可の仕組み。</dd>
-          <dt>tmpfs</dt><dd>メモリ上に置かれるファイルシステム。kubelet が Secret をマウントするときに使い、ディスクに残さない。</dd>
+          <dt>サイレントドロップ</dt><dd>中間装置が表にないパケットを、RST などの通知を返さずに捨てること。送信側は再送を続けるしかない</dd>
+          <dt>TCP keepalive</dt><dd>無通信の接続に空の確認パケットを送り、相手の生存確認と中間装置の行の維持を行う仕組み</dd>
+          <dt>RTO</dt><dd>再送タイムアウト。ACK が返らないとき次の再送までに待つ時間で、再送のたびに倍に伸びる</dd>
+          <dt>tcp_retries2</dt><dd>Linux で確認されないデータを何回再送したら諦めるかの設定。既定 15 で約 15 分</dd>
+          <dt>TCP_USER_TIMEOUT</dt><dd>送ったデータが確認されない状態の上限時間。超えると接続を閉じて ETIMEDOUT を返す</dd>
         </dl>
       </div>
 
       <div class="further-reading">
         <div class="box-title">🔗 もっと深く</div>
         <ul>
-          <li><a href="https://kubernetes.io/docs/concepts/configuration/secret/">Secrets | Kubernetes</a> — 既定で平文保存であること、Pod 作成権限で読めること、stringData・immutable・tmpfs の扱いまで公式の一次情報。</li>
-          <li><a href="https://kubernetes.io/docs/concepts/security/secrets-good-practices/">Good practices for Kubernetes Secrets</a> — list 権限が中身の取得を意味する点など、RBAC で絞るべき権限の具体例がまとまっている。</li>
-          <li><a href="https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/">Encrypting Confidential Data at Rest</a> — EncryptionConfiguration の書き方、既存データの書き直し、etcdctl での確認手順。</li>
-          <li><a href="https://docs.aws.amazon.com/eks/latest/userguide/envelope-encryption.html">Default envelope encryption for all Kubernetes API Data (Amazon EKS)</a> — マネージドサービスでは保存時暗号化が既定でどう効いているかの具体例。</li>
+          <li><a href="https://docs.kernel.org/networking/ip-sysctl.html">IP Sysctl — The Linux Kernel documentation</a> — <code>tcp_keepalive_*</code> と <code>tcp_retries2</code>（924.6 秒の根拠）の一次資料</li>
+          <li><a href="https://man7.org/linux/man-pages/man7/tcp.7.html">tcp(7) — Linux manual page</a> — <code>TCP_USER_TIMEOUT</code> が keepalive より優先されることなど、ソケットオプションの正確な挙動</li>
+          <li><a href="https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-troubleshooting.html">Troubleshoot NAT gateways — Amazon VPC</a> — 350 秒のアイドルタイムアウトと、タイムアウト後に RST を返す挙動</li>
+          <li><a href="https://www.postgresql.org/docs/current/libpq-connect.html">PostgreSQL: Database Connection Control Functions</a> — libpq の <code>keepalives_*</code> と <code>tcp_user_timeout</code> パラメータの定義と既定値</li>
         </ul>
       </div>
     </article>
@@ -168,6 +148,11 @@ kind delete cluster</pre>
     <!-- recent:start -->
     <section class="section recent-articles">
       <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-12-25.html">Secret に入れたはずなのに、なぜパスワードは base64 -d の一発で読めてしまうのか？</a></h3>
+        <div class="summary">Secret の base64 は暗号ではなく、etcd にも既定で平文で保存される。encryption at rest が守る範囲と、RBAC の list 権限・Pod 作成権限という本当の読み取り経路を解説する。</div>
+        <div class="meta"><span class="tag tag-container">Container</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-25</span></div>
+      </div>
       <div class="card">
         <h3><a href="archive/2026-12-24.html">Button.tsx を button.tsx に直しただけなのに、なぜ git は何も変わっていないと言い、CI だけが落ちるのか？</a></h3>
         <div class="summary">macOS のファイルシステムは大文字小文字を区別せず git も core.ignoreCase で大文字違いを同一視するため、大文字だけの改名は git mv -f で記録しないと Linux の CI で初めて壊れる。</div>
@@ -182,11 +167,6 @@ kind delete cluster</pre>
         <h3><a href="archive/2026-12-22.html">DB の ID は 9007199254740993 なのに、なぜ画面に出る ID は末尾がずれるのか？</a></h3>
         <div class="summary">JS の number は倍精度浮動小数点数なので、JSON.parse は 2^53 を超える整数 ID を黙って丸める。Snowflake 型 ID が境界を超える理由と、Go の string タグ・UseNumber・context.source での対策を解説する。</div>
         <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-22</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-12-21.html">resp.Body.Close() も書いたのに、なぜ Go の HTTP クライアントは毎回新しい TCP 接続を張るのか？</a></h3>
-        <div class="summary">Go の http.Client は HTTP/1 の本文を読み残して閉じた接続と、ホストごとのアイドル上限（既定 2 本）を超えた接続を捨てる。その 2 つの経路と、MaxIdleConnsPerHost・httptrace での確かめ方を解説する。</div>
-        <div class="meta"><span class="tag tag-network">Network</span><span>🌿 基礎</span><span>⏱ 約 8 分</span><span>2026-12-21</span></div>
       </div>
       <div class="recent-more"><a href="archive/">アーカイブですべて見る →</a></div>
     </section>

@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-25T10:31:18+09:00</updated>
+  <updated>2026-12-26T10:27:14+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>NAT が接続を忘れたらすぐエラーになるはずが、なぜ DB クエリは 15 分も固まるのか？（NAT アイドルタイムアウト続編）</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-26.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-26.html</id>
+    <updated>2026-12-26T10:27:14+09:00</updated>
+    <summary>接続を忘れた中間装置が RST を返さず黙って捨てると、TCP は約 15 分再送を続けクエリが固まる。statement_timeout は効かず、keepalive と tcp_user_timeout で上限を付ける。</summary>
+  </entry>
   <entry>
     <title>Secret に入れたはずなのに、なぜパスワードは base64 -d の一発で読めてしまうのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-25.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-12-13.html</id>
     <updated>2026-12-13T18:13:02+09:00</updated>
     <summary>DNS の変更は伝わるのではなく、各リゾルバのキャッシュが変更前の TTL 切れで消えるのを待つだけだ。移行前に TTL を下げ、旧サーバーは張りっぱなしの接続が尽きるまで残す。</summary>
-  </entry>
-  <entry>
-    <title>ノードを 1 台メンテに出しただけなのに、なぜ Pod が 2 つとも同時に消えるのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-12.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-12-12.html</id>
-    <updated>2026-12-12T20:19:51+09:00</updated>
-    <summary>kubectl drain はノードの Pod をまとめて追い出すため、同じノードに偏ったレプリカは同時に消える。PodDisruptionBudget を置くと Eviction API が 429 で断り、代わりの Pod が Ready になるまで drain を待たせる。</summary>
   </entry>
 </feed>

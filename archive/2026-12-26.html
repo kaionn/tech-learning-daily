@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — NAT が接続を忘れたらすぐエラーになるはずが、なぜ DB クエリは 15 分も固まるのか？（NAT アイドルタイムアウト続編）</title>
+  <meta name="description" content="接続を忘れた NAT やファイアウォールが RST を返さず黙って捨てると、TCP は再送を約 15 分続ける。keepalive と tcp_user_timeout で待ちに上限を付ける。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — NAT が接続を忘れたらすぐエラーになるはずが、なぜ DB クエリは 15 分も固まるのか？（NAT アイドルタイムアウト続編）">
+  <meta property="og:description" content="接続を忘れた NAT やファイアウォールが RST を返さず黙って捨てると、TCP は再送を約 15 分続ける。keepalive と tcp_user_timeout で待ちに上限を付ける。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-26.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-26 (Sat) — 第 162 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-network">Network</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 8 分</span>
+      </div>
+      <h2 class="article-title">NAT が接続を忘れたらすぐエラーになるはずが、なぜ DB クエリは 15 分も固まるのか？（NAT アイドルタイムアウト続編）</h2>
+      <p class="lead">12 月 16 日の記事では、AWS の NAT ゲートウェイが 350 秒無通信の接続を表から消し、次に使うと RST が返って <code>ECONNRESET</code> で即座に落ちる話をした。ところが別の環境では、朝いちばんのクエリがエラーすら出さずに十数分固まり、最後に「connection timed out」で落ちる。リトライすると一瞬で動く。あの十数分のあいだ、接続はいったい何を待っていたのか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>NAT やファイアウォールが接続を表から消したとき、RST を返さず黙ってパケットを捨てる装置だと、両端の OS は接続が死んだことを知る手段がない</li>
+          <li>消された接続にクエリを送ると、パケットは途中で捨てられ、送信側の TCP は応答を待ちながら再送を繰り返す。Linux の既定では諦めるまで約 15 分かかる</li>
+          <li>keepalive は無通信の間しか働かないので、送信後の再送待ちには <code>tcp_user_timeout</code> で上限を付ける。DB 側の <code>statement_timeout</code> も、接続確立用の <code>connect_timeout</code> も効かない</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>TCP 接続は「両端が覚えているだけ」の約束である</h3>
+        <p>TCP の接続とは、回線のどこかに張られた線ではない。クライアントとサーバーの OS がそれぞれ「相手の IP とポート、次に送る番号、次に受け取る番号」を記憶しているだけの状態である。データを送らない間、線には何も流れていない。だから一晩何も送らなくても、両端の OS から見て接続は <code>ESTABLISHED</code>（確立済み）のまま残り続ける。</p>
+        <p>この設計のおかげで、無通信の接続は帯域を一切使わない。代わりに、相手がまだ生きているかどうかを知る手段もない。相手の電源が落ちても、間の経路が変わっても、こちらから何かを送ってみるまで OS は何も気づかない。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>途中の箱が忘れたとき、RST を返すか黙って捨てるか</h3>
+        <p>ところが実際の経路には、接続を覚えている第三者が挟まっていることが多い。前回扱った <strong>NAT</strong>（アドレスを書き換える装置）に加え、許可した接続の戻りパケットだけを通す <strong>ステートフルファイアウォール</strong>（接続の状態を表で管理する防火壁）もそうだ。どちらも一定時間無通信の行を表から消す（<strong>アイドルタイムアウト</strong>）。行を消す瞬間、両端には何も通知されない。</p>
+<pre class="diagram"> App         NAT/FW          DB
+  │ ─ query ─▶ │ ───────────▶ │
+  │ ◀───────── │ ◀─ result ── │
+  │            │              │
+  │  (idle all night)         │
+  │      entry deleted        │
+  │            │              │
+  │ ─ query ─▶ x  dropped     │
+  │ ─ retry ─▶ x              │
+  │ ─ retry ─▶ x  (~15 min)   │
+  ▼ ETIMEDOUT                 ▼</pre>
+        <p>違いが出るのは、行が消えた後に続きのパケットが来たときだ。AWS の NAT ゲートウェイは RST（接続を強制終了させる合図）を返すと明記しており、アプリはすぐ <code>connection reset by peer</code> で失敗して新しい接続を張り直せる。一方、表にないパケットを何も返さずに捨てる装置もある。これを <strong>サイレントドロップ</strong> と呼ぶ。冒頭のような長い固まり方をするのは、上の図のようにサイレントドロップする装置を経由しているときだ。RST のほうが乱暴に見えて、実はアプリにとっては親切なのである。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>マンションの受付に「1203 号室宛の荷物は A さんへ」と書いた転送表があり、管理人は半年動きのない行を何も言わずに消す。A さんも差出人も、表が消えたことを知らない。次に送った荷物は受付で処分され、差出人は「届いた」の返事を待って何度も送り直す。いつ諦めるかは差出人側の決まりで決まる。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>なぜ「15 分」なのか：TCP の再送はあきらめが悪い</h3>
+        <p>送ったデータに相手から受領確認（ACK）が返らないと、TCP は一時的なパケット落ちだと考えて同じデータを送り直す。待ち時間は <strong>RTO</strong>（再送タイムアウト、次の再送までの待ち時間）と呼ばれ、再送のたびに倍に伸びる。一時的な混雑なら少し待てば回復するはずなので、すぐ諦めないのは TCP として正しい振る舞いである。</p>
+        <p>Linux で何回まで粘るかを決めるのが <code>net.ipv4.tcp_retries2</code> だ。カーネルのドキュメントによれば、既定値 15 では理論上 924.6 秒、つまり約 15 分でようやく接続を捨て、アプリに <code>ETIMEDOUT</code> を返す。冒頭の「十数分待って timed out、リトライは一瞬」はこの再送の待ち時間であり、リトライが速いのは新しい接続が NAT の表に新しい行を作るからだ。</p>
+        <p>ここで素朴に「DB 側の <code>statement_timeout</code> を短くしておけば防げる」と思うかもしれない。しかし実際は効かない。クエリのパケットは DB まで届いていないので、DB から見ればクエリはまだ始まってすらいない。待っているのはクライアント OS の TCP であり、手を打つべきなのもクライアント側である。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>keepalive で行を守り、tcp_user_timeout で待ちを切る</h3>
+        <p>1 つ目の対策は、前回も触れた <strong>TCP keepalive</strong>（無通信の接続に空の確認パケットを定期的に送る仕組み）だ。中間装置のアイドルタイムアウトより短い間隔で打てば行は消えない。今回の文脈で効いてくるのはもう 1 つの役割で、行がすでに消えていても、確認に返事がなければクエリを送る前に接続を死んだと判定して捨てられる。Linux の既定は 7200 秒（2 時間）無通信で確認を始め、75 秒間隔で 9 回応答がなければ切る設定なので、明示的に短くしない限りどちらの役割もほとんど果たさない。</p>
+        <p>PostgreSQL のクライアントライブラリ libpq は keepalive を既定で有効にしているが、間隔は 0（OS の既定値）なので、上の 2 時間がそのまま使われる。接続パラメータで短くすると挙動が変わる。Rails なら <code>database.yml</code> に書いた libpq のパラメータがそのまま渡る。</p>
+<pre class="code"># config/database.yml（production）
+  keepalives_idle: 60       # 無通信 60 秒で確認を開始
+  keepalives_interval: 10   # 応答なしなら 10 秒ごとに再確認
+  keepalives_count: 5       # 5 回無応答で接続を捨てる
+  tcp_user_timeout: 30000   # 未確認データを最大 30 秒で諦める</pre>
+        <p>2 つ目の対策が最終行の <code>tcp_user_timeout</code>（ミリ秒）だ。keepalive は無通信の間だけ働く仕組みなので、クエリを送って再送中になった接続には効かない。<code>tcp_user_timeout</code> は Linux 2.6.37 以降の <code>TCP_USER_TIMEOUT</code> オプションを設定し、送ったデータが確認されないまま指定時間を過ぎたら、<code>tcp_retries2</code> の 15 分を待たずに接続を閉じて <code>ETIMEDOUT</code> を返させる。上の例なら最悪でも 30 秒で失敗し、アプリやプールは新しい接続でやり直せる。短くしすぎると、一時的な経路の揺れでまだ生きている接続まで切ってしまう点には注意がいる。</p>
+        <p>言語によって既定値が違う点も押さえておきたい。Go の <code>net.Dialer</code> は <code>KeepAlive</code> を 0 のままにすると 15 秒間隔の keepalive を有効にする（ドキュメントでは「currently 15 seconds」）。同じ経路でも、Go のサービスは平気で Ruby のワーカーだけ朝に固まる、という差はこの既定値の違いから生まれる。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>典型的なのは、夜間や週末に止まるバッチや社内ツール、トラフィックの少ないステージング環境で「朝いちばんだけ遅い・落ちる」症状だ。プライベートサブネットから NAT 越しに外部 API や外部 DB に接続している構成、オンプレとクラウドの間にファイアウォールがある構成で起きやすい。調べるときは、待ち時間が 15 分前後に揃っていないか（再送の上限）、エラーが <code>ETIMEDOUT</code> と <code>ECONNRESET</code> のどちらか（黙って捨てる装置か、RST を返す装置か）を見る。経路上の装置のアイドルタイムアウトを確認し、それより短い keepalive と、許容できる待ち時間ぶんの <code>tcp_user_timeout</code> を設定するのが基本線である。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>Docker のコンテナ内で TCP 接続を 1 本張り、途中で <code>iptables</code> によってパケットを黙って捨てさせる。「中間装置が行を忘れた」状態の再現である。</p>
+<pre class="code">docker run --rm -it --cap-add NET_ADMIN alpine sh
+
+# 以下はコンテナ内で実行
+apk add -q iptables iproute2 netcat-openbsd
+sysctl net.ipv4.tcp_keepalive_time net.ipv4.tcp_retries2
+nc -lk 9000 &gt;/dev/null &amp;
+mkfifo /tmp/f; nc 127.0.0.1 9000 &lt; /tmp/f &amp; exec 3&gt;/tmp/f
+iptables -A INPUT -p tcp --dport 9000 -j DROP
+echo hello &gt;&amp;3
+sleep 5; ss -tno state established '( dport = :9000 )'
+sleep 20; ss -tno state established '( dport = :9000 )'</pre>
+        <p><code>sysctl</code> は <code>7200</code> と <code>15</code> を表示するはずだ。<code>ss</code> の出力では <code>Send-Q</code> に送ったが確認されていない 6 バイト（<code>hello</code> と改行）が残り、<code>timer:(on,1.5sec,4)</code> のように再送タイマーと再送回数が表示される。20 秒後にもう一度見ると、再送回数が増え、次の再送までの待ち時間が伸びている。接続はまだ <code>ESTABLISHED</code> のままで、OS は相手が消えたことに気づいていない。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">相手と通信できなくなったら、TCP はすぐ切断を知らせてくれる</span> — 無通信の接続は両端が状態を覚えているだけなので、何かを送るまで異常は分からない。送った後も、再送の上限に達するまでは接続を生きているものとして扱う</li>
+          <li><span class="wrong">DB の <code>statement_timeout</code> やサーバー側の設定で固まりを防げる</span> — 固まっている間、クエリは DB に届いていない。待っているのはクライアントの TCP なので、keepalive や <code>tcp_user_timeout</code> はクライアント側で設定する</li>
+          <li><span class="wrong"><code>connect_timeout</code> を短くしてあるから長くは固まらない</span> — libpq の <code>connect_timeout</code> は接続を確立するまでの待ち時間で、確立済みの接続で送ったデータの再送には関係しない。そちらの上限は <code>tcp_user_timeout</code> で付ける</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>サイレントドロップ</dt><dd>中間装置が表にないパケットを、RST などの通知を返さずに捨てること。送信側は再送を続けるしかない</dd>
+          <dt>TCP keepalive</dt><dd>無通信の接続に空の確認パケットを送り、相手の生存確認と中間装置の行の維持を行う仕組み</dd>
+          <dt>RTO</dt><dd>再送タイムアウト。ACK が返らないとき次の再送までに待つ時間で、再送のたびに倍に伸びる</dd>
+          <dt>tcp_retries2</dt><dd>Linux で確認されないデータを何回再送したら諦めるかの設定。既定 15 で約 15 分</dd>
+          <dt>TCP_USER_TIMEOUT</dt><dd>送ったデータが確認されない状態の上限時間。超えると接続を閉じて ETIMEDOUT を返す</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://docs.kernel.org/networking/ip-sysctl.html">IP Sysctl — The Linux Kernel documentation</a> — <code>tcp_keepalive_*</code> と <code>tcp_retries2</code>（924.6 秒の根拠）の一次資料</li>
+          <li><a href="https://man7.org/linux/man-pages/man7/tcp.7.html">tcp(7) — Linux manual page</a> — <code>TCP_USER_TIMEOUT</code> が keepalive より優先されることなど、ソケットオプションの正確な挙動</li>
+          <li><a href="https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-troubleshooting.html">Troubleshoot NAT gateways — Amazon VPC</a> — 350 秒のアイドルタイムアウトと、タイムアウト後に RST を返す挙動</li>
+          <li><a href="https://www.postgresql.org/docs/current/libpq-connect.html">PostgreSQL: Database Connection Control Functions</a> — libpq の <code>keepalives_*</code> と <code>tcp_user_timeout</code> パラメータの定義と既定値</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>
