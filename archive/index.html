@@ -38,8 +38,8 @@
         <span class="row-label">カテゴリ</span>
         <button class="chip on" data-cat="">すべて</button>
         <button class="chip" data-cat="container">Container <span class="chip-count">25</span></button>
+        <button class="chip" data-cat="network">Network <span class="chip-count">24</span></button>
         <button class="chip" data-cat="lang">Lang <span class="chip-count">23</span></button>
-        <button class="chip" data-cat="network">Network <span class="chip-count">23</span></button>
         <button class="chip" data-cat="db">DB <span class="chip-count">21</span></button>
         <button class="chip" data-cat="security">Security <span class="chip-count">12</span></button>
         <button class="chip" data-cat="dev">Dev <span class="chip-count">11</span></button>
@@ -63,6 +63,13 @@
 
     <section class="section month" data-month="2026-12">
       <div class="section-title">2026 年 12 月 <span class="count"></span></div>
+      <div class="card" data-cat="network" data-diff="基礎"
+           data-search="サーバーはエラーを 1 行も出していないのに、なぜアクセスが集中した瞬間だけ接続に 1 秒以上かかるのか？ tcp 接続は accept() より前にカーネルが完成させて accept キューに並べ、あふれた syn は黙って捨てられるため、アプリログに痕跡の無い 1 秒単位の接続遅延が起きる。" data-terms="3-way handshake / SYN キュー / accept キュー / backlog / somaxconn / RTO">
+        <h3><a href="2026-12-27.html">サーバーはエラーを 1 行も出していないのに、なぜアクセスが集中した瞬間だけ接続に 1 秒以上かかるのか？</a></h3>
+        <div class="summary">TCP 接続は accept() より前にカーネルが完成させて accept キューに並べ、あふれた SYN は黙って捨てられるため、アプリログに痕跡の無い 1 秒単位の接続遅延が起きる。</div>
+        <div class="term-hit"></div>
+        <div class="meta"><span class="tag tag-network">Network</span><span>🌿 基礎</span><span>⏱ 約 8 分</span><span>2026-12-27</span></div>
+      </div>
       <div class="card" data-cat="network" data-diff="基礎"
            data-search="nat が接続を忘れたらすぐエラーになるはずが、なぜ db クエリは 15 分も固まるのか？（nat アイドルタイムアウト続編） rst を返さず黙ってパケットを捨てる中間装置の先では、tcp が約 15 分再送を続けてクエリが固まる。statement_timeout が効かない理由と、keepalive・tcp_user_timeout での上限の付け方を解説。" data-terms="サイレントドロップ / TCP keepalive / RTO / tcp_retries2 / TCP_USER_TIMEOUT">
         <h3><a href="2026-12-26.html">NAT が接続を忘れたらすぐエラーになるはずが、なぜ DB クエリは 15 分も固まるのか？（NAT アイドルタイムアウト続編）</a></h3>

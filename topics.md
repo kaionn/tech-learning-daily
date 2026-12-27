@@ -6,6 +6,7 @@
 
 ## 消化済み
 
+- 2026-12-27 アクセス集中時だけ接続に 1 秒以上かかりアプリログに痕跡が無い理由・TCP の listen backlog（3-way handshake はカーネルが完了させ accept() は完成済み接続を取り出すだけであること、SYN キューと accept キュー、満杯時に SYN と最後の ACK が黙って捨てられること、RFC 6298 の初期 RTO 1 秒と再送、tcp_abort_on_overflow 既定 0、connect() 成功後にリクエストが返らない症状と tcp_synack_retries 既定 5、backlog と somaxconn の小さい方・somaxconn 既定 4096（5.4 以前 128）、nginx と Node の既定 511、docker --sysctl、backlog を増やしても accept の遅さは直らないこと、ss の Recv-Q/Send-Q と ListenOverflows、backlog=2 の Python サーバーで SYN 破棄を観察する実験）（自動選定）
 - 2026-12-26 長時間アイドルだった DB 接続が次のクエリで約 15 分固まる理由・NAT アイドルタイムアウト続編（RST を返す装置とサイレントドロップする装置の違い、TCP 接続は両端の状態にすぎず無通信では生死が分からないこと、NAT・ステートフルファイアウォールの接続表とアイドルタイムアウト、黙って捨てる装置での再送と RTO の倍増、tcp_retries2 既定 15 で約 924.6 秒、statement_timeout・connect_timeout が効かない理由、tcp_keepalive_time 7200 秒・75 秒×9 回、libpq の keepalives_* と tcp_user_timeout、Go の Dialer 既定 15 秒 keepalive、iptables DROP で ss の再送タイマーを観察する実験）（自動選定）
 - 2026-12-25 Kubernetes の Secret が base64 -d だけで読めてしまう理由（base64 は鍵のない符号化でバイナリ運搬用であること、stringData、etcd への既定の平文保存、--encryption-provider-config と先頭 provider・identity、既存 Secret の書き直しと k8s:enc: プレフィックス、暗号化しても API 経由では平文が返ること、EKS 1.28 以降の既定 envelope 暗号化、RBAC の list が中身取得を意味すること、Pod 作成権限で Secret を読めること、tmpfs、kind で etcdctl から平文を確認する実験）（自動選定）
 - 2026-12-24 Mac で大文字小文字だけ変えたリネームを git が検出せず Linux の CI で落ちる理由（APFS は既定で case-insensitive かつ case-preserving、git status がインデックスのパスで作業ツリーを問い合わせること、core.ignoreCase の意味と init/clone 時の自動設定・false に変える危険、git mv -f での記録、import と実ファイル名のずれ、TypeScript の forceConsistentCasingInFileNames、ブランチ名の大文字違い、/tmp で mv と git mv -f を比べる実験）（自動選定）

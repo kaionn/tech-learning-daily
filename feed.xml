@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-26T10:27:14+09:00</updated>
+  <updated>2026-12-27T10:00:38+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>サーバーはエラーを 1 行も出していないのに、なぜアクセスが集中した瞬間だけ接続に 1 秒以上かかるのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-27.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-27.html</id>
+    <updated>2026-12-27T10:00:38+09:00</updated>
+    <summary>TCP 接続は accept() 前にカーネルが完成させ accept キューに並べる。backlog と somaxconn で決まる行列があふれると SYN は黙って捨てられ、再送待ちで 1 秒以上遅れる。</summary>
+  </entry>
   <entry>
     <title>NAT が接続を忘れたらすぐエラーになるはずが、なぜ DB クエリは 15 分も固まるのか？（NAT アイドルタイムアウト続編）</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-26.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-12-14.html</id>
     <updated>2026-12-14T18:39:47+09:00</updated>
     <summary>引用符なしの $f は展開後に IFS で単語分割されグロブ展開もされるため、"$f"・"$@"・配列で 1 値 1 引数を保つ必要がある。</summary>
-  </entry>
-  <entry>
-    <title>DNS の向き先を変えたのに、なぜ一部のユーザーは旧サーバーに繋がり続けるのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-13.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-12-13.html</id>
-    <updated>2026-12-13T18:13:02+09:00</updated>
-    <summary>DNS の変更は伝わるのではなく、各リゾルバのキャッシュが変更前の TTL 切れで消えるのを待つだけだ。移行前に TTL を下げ、旧サーバーは張りっぱなしの接続が尽きるまで残す。</summary>
   </entry>
 </feed>

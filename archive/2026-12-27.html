@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — サーバーはエラーを 1 行も出していないのに、なぜアクセスが集中した瞬間だけ接続に 1 秒以上かかるのか？</title>
+  <meta name="description" content="TCP 接続は accept() 前にカーネルが完成させて行列に並べる。行列があふれると SYN は黙って捨てられ、クライアントは約 1 秒後の再送まで待たされる。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — サーバーはエラーを 1 行も出していないのに、なぜアクセスが集中した瞬間だけ接続に 1 秒以上かかるのか？">
+  <meta property="og:description" content="TCP 接続は accept() 前にカーネルが完成させて行列に並べる。行列があふれると SYN は黙って捨てられ、クライアントは約 1 秒後の再送まで待たされる。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-27.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-27 (Sun) — 第 163 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-network">Network</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 8 分</span>
+      </div>
+      <h2 class="article-title">サーバーはエラーを 1 行も出していないのに、なぜアクセスが集中した瞬間だけ接続に 1 秒以上かかるのか？</h2>
+      <p class="lead">セールの開始直後やバッチの一斉起動の瞬間だけ、クライアント側で「接続に 1 秒、3 秒かかった」「connect timeout」が出る。ところがサーバーのアプリログにはエラーどころか、そのリクエストが来た形跡すら無い。アプリが知らないうちに、接続はどこで待たされ、どこで消えていたのか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>TCP の接続はアプリの <code>accept()</code> より前にカーネルが完成させ、受付待ちの行列（accept キュー）に並べておく。</li>
+          <li>行列の長さは <code>listen()</code> の backlog と <code>net.core.somaxconn</code> の小さい方で決まり、あふれた SYN はエラーを返さず黙って捨てられるので、クライアントは約 1 秒後の再送まで待たされる。</li>
+          <li>症状は <code>ss -lnt</code> の Recv-Q と <code>ListenOverflows</code> カウンタで見える。backlog を増やすのは瞬間的な山を吸収する対処で、アプリが <code>accept()</code> を呼ぶ速さが足りない問題は解決しない。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>接続はアプリが受け取る前にもう出来上がっている</h3>
+        <p>TCP の接続は、クライアントの SYN、サーバーの SYN-ACK、クライアントの ACK という 3 回のパケット交換（<strong>3-way handshake</strong>）で確立する。ここで意外なのは、この交換をやり取りしているのがアプリではなく Linux カーネルだという点である。アプリが <code>listen()</code> を呼んだ時点から、カーネルはアプリに何も聞かずに SYN へ応答し、接続を作り始める。</p>
+        <p>カーネルは途中の接続を 2 本の行列で管理している。<strong>SYN キュー</strong>は SYN-ACK を返して最後の ACK を待っている「半開き」の接続の置き場、<strong>accept キュー</strong>は handshake が終わり、アプリが <code>accept()</code> で引き取りに来るのを待っている完成済みの接続の置き場である。<code>accept()</code> は「新しい接続を作る」関数ではなく、「完成済みの行列から 1 本取り出す」関数にすぎない。</p>
+        <pre class="diagram">クライアント     カーネル          アプリ
+    │  SYN       ┌────────────┐
+    ├───────────▶│ SYN キュー │
+    │◀───────────┤ (半開き)   │
+    │  SYN-ACK   └─────┬──────┘
+    │  ACK             ▼
+    ├───────────▶┌────────────┐ accept()
+    │            │acceptキュー├─────▶ 処理
+    │            │ (完成済み) │
+    │            └────────────┘
+    │  ここまでアプリは何も知らない</pre>
+        <p>このため、アプリが忙しくて <code>accept()</code> を呼べない間も、クライアントから見た接続は次々と成立していく。完成した接続は accept キューに積み上がり、アプリが手を空けた順に引き取られる。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>人気のラーメン店で、入口係（カーネル）が客を店内の待ち椅子（accept キュー）に座らせ、店主（アプリ）は手が空いたら椅子の先頭の客を呼んでカウンターに通す。店主は椅子に座った客のことしか知らない。椅子が全部埋まると、入口係は新しくノックした客に「満席です」とも言わず、ドアを開けない。客はしばらくしてからもう一度ノックする。店主の日報（アプリログ）には、ドアの前で待たされた客のことは 1 行も残らない。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>行列があふれると、カーネルは断らずに黙って捨てる</h3>
+        <p>accept キューが満杯のとき、Linux は新しく届いた SYN を捨てる。RST（接続拒否）も返さないので、クライアントには何も届かない。Cloudflare の解説記事によれば、満杯の間は SYN キューに入ってくる SYN と、handshake を締めくくる最後の ACK の両方が捨てられる。</p>
+        <p>返事を受け取れなかったクライアントの TCP は、タイムアウトを待って SYN を再送する。RFC 6298 は最初の再送タイムアウト（<strong>RTO</strong>: 応答が無いと判断して再送するまでの待ち時間）を 1 秒にするよう定めており、それ以降は待ち時間を延ばしながら再送を繰り返す。冒頭の「接続にちょうど 1 秒、3 秒かかる」という症状は、この再送の段差がそのまま見えているものである。待たされたクライアントの接続はアプリに一度も届いていないので、アプリログに痕跡が無いのは当然になる。</p>
+        <p>エラーを返さず捨てる挙動は不親切に思える。しかしこれは設計上の選択で、満杯は一時的なことが多いので、クライアントに少し後で再送させれば、その間にアプリが行列を消化して接続が通る見込みがある。カーネルのパラメータ <code>net.ipv4.tcp_abort_on_overflow</code> を 1 にすると、満杯時に接続を RST で切る挙動に変わる。既定は 0（無効）で、1 にすると数十ミリ秒の詰まりでもクライアントに即エラーが返るので、Cloudflare の記事は触らない方がよいとしている。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>connect() は成功したのに、最初のリクエストが返らない</h3>
+        <p>ここで直感に反する症状がもう 1 つある。最後の ACK が捨てられた場合、クライアントは SYN-ACK を受け取った時点で接続を確立済みと判断しているので、<code>connect()</code> は成功して返る。クライアントはそのままリクエストを送り始めるが、サーバー側ではその接続はまだ半開きのまま SYN キューに残っている。</p>
+        <p>サーバーのカーネルは、ACK が来ないと見なして SYN-ACK を再送する。この再送回数は <code>net.ipv4.tcp_synack_retries</code> で決まり、カーネルのドキュメントでは既定 5 回、初期 RTO 1 秒のとき最後の再送まで 31 秒とされている。その間に accept キューに空きが出れば接続は完成し、遅れてリクエストが処理される。クライアントから見ると「繋がったのに応答が数秒返ってこない」という、接続エラーとは別の顔をした遅延になる。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>行列の長さはどこで決まり、増やすと何が変わるか</h3>
+        <p>accept キューの長さは、アプリが <code>listen(fd, backlog)</code> に渡す backlog と、カーネルの上限 <code>net.core.somaxconn</code> の小さい方になる。<code>listen(2)</code> の man ページによれば、backlog が somaxconn を超えると黙って somaxconn に切り詰められる。somaxconn の既定は Linux 5.4 以降で 4096、それ以前は 128 である。古いカーネルではアプリ側でいくら大きな値を指定しても 128 で頭打ちになっていた。</p>
+        <p>アプリ側の既定値も確認しておく。nginx の <code>listen</code> ディレクティブは Linux では backlog 511 が既定で、Node.js の <code>server.listen()</code> も既定 511 である。nginx で値を上げるなら次のように書く。somaxconn を超える値はカーネルに切り詰められるので、両方を揃える必要がある。</p>
+        <pre class="code"># nginx.conf（backlog は同じ address:port の listen に 1 回だけ書く）
+server {
+    listen 80 backlog=4096;
+}
+
+# カーネル側の上限（ホスト）
+sudo sysctl -w net.core.somaxconn=4096
+
+# コンテナはネットワーク名前空間ごとの値を持つ
+docker run --sysctl net.core.somaxconn=4096 nginx</pre>
+        <p>ただし backlog を増やして解決するのは「一瞬だけ到着がアプリの処理速度を上回る」場合に限られる。アプリが <code>accept()</code> を呼ぶ速さが恒常的に足りないなら、行列を長くしても満杯になるまでの時間が延びるだけで、並んだ接続の待ち時間はむしろ長くなる。たとえば Node.js では <code>accept()</code> もイベントループ上で行われるので、重い同期処理でループが止まっている間は行列が消化されない。この場合の対処は行列の長さではなく、ループを止めている処理を探すことである。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>アプリの外から行列を観察する</h3>
+        <p>行列の様子はアプリのログではなく、カーネルの統計で見る。<code>ss -lnt</code> は待ち受け中のソケットについて、<code>Recv-Q</code> に今 accept キューに並んでいる接続数、<code>Send-Q</code> に backlog の上限を表示する。Recv-Q が Send-Q に張り付いているなら、そのポートの行列は満杯である。</p>
+        <pre class="code">$ ss -lnt 'sport = :80'
+State  Recv-Q Send-Q Local Address:Port
+LISTEN 0      511          0.0.0.0:80</pre>
+        <p>過去にあふれたかどうかは、累積カウンタ <code>TcpExtListenOverflows</code> と <code>TcpExtListenDrops</code> で分かる（<code>nstat -az TcpExtListenOverflows</code> などで読める）。どちらもホスト（ネットワーク名前空間）全体の合計なので、増えていたらどのポートかを <code>ss</code> で絞り込む。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>典型はアクセスの山と同期した「たまに 1 秒遅い」「connect timeout が数件」という報告である。アプリのレイテンシ計測は <code>accept()</code> 以降しか測っていないので、APM のグラフは平穏なまま見える。調べるときは、クライアント側の接続時間とサーバー側の <code>ListenOverflows</code> の増加が同じ時刻に重なるかを確認する。重なっていたら、backlog と somaxconn の値、そして同時刻にアプリのワーカーやイベントループが詰まっていなかったかを見る。ロードバランサーの背後でも、LB がバックエンドへ張る接続は同じ行列を通るので、LB のバックエンド接続エラーとして現れることがある。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>backlog=2 で待ち受けて 5 秒間 <code>accept()</code> を呼ばないサーバーに、5 本の接続を順に張る。Docker の Linux コンテナ内で動かすので Mac でも同じ結果になる。</p>
+        <pre class="code">cat &gt; /tmp/backlog.py &lt;&lt;'PY'
+import socket, threading, time
+srv = socket.socket()
+srv.bind(("127.0.0.1", 9000))
+srv.listen(2)                  # backlog=2
+def slow_accept():             # 5 秒後に 1 本だけ accept
+    time.sleep(5); srv.accept()
+threading.Thread(target=slow_accept, daemon=True).start()
+keep = []
+for i in range(1, 6):
+    c = socket.socket(); c.settimeout(8)
+    t = time.time()
+    try:
+        c.connect(("127.0.0.1", 9000)); r = "connected"
+    except OSError as e:
+        r = type(e).__name__
+    print(f"#{i}: {r:&lt;12} {time.time()-t:5.2f}s"); keep.append(c)
+PY
+docker run --rm -v /tmp/backlog.py:/b.py python:3.12-slim sh -c \
+  'python /b.py; awk "/^TcpExt:/{if(!h){split(\$0,n);h=1}else{split(\$0,v);for(i in n)if(n[i]~/^Listen/)print n[i],v[i]}}" /proc/net/netstat'</pre>
+        <p>#1〜#3 は 0 秒で connected になる（Linux では backlog+1 本まで並べられる）。#4 は SYN を捨てられて再送を繰り返し、5 秒後にアプリが 1 本引き取って空きが出た直後に connected になる。#5 は空きが出ないまま 8 秒で TimeoutError になる。最後に表示される <code>ListenOverflows</code> と <code>ListenDrops</code> が 0 より大きくなっており、アプリが一行もログを出していない間にカーネルが SYN を捨てていたことが分かる。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">接続が成立するのはアプリが accept() を呼んだとき</span> — handshake はカーネルが完了させ、accept() は完成済みの接続を行列から取り出すだけである。アプリが止まっていても接続自体は成立しうる。</li>
+          <li><span class="wrong">サーバーがいっぱいなら接続拒否のエラーがすぐ返る</span> — Linux の既定（<code>tcp_abort_on_overflow=0</code>）では満杯時に SYN を黙って捨てるので、クライアントは再送のたびに待たされ、遅延やタイムアウトとして現れる。</li>
+          <li><span class="wrong">backlog を大きくすれば詰まりは解消する</span> — 一瞬の山は吸収できるが、accept() の速さが恒常的に足りない場合は行列が長くなって待ち時間が延びるだけである。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>3-way handshake</dt><dd>SYN・SYN-ACK・ACK の 3 パケットで TCP 接続を確立する手順。サーバー側はカーネルが処理する。</dd>
+          <dt>SYN キュー</dt><dd>SYN-ACK を返して最後の ACK を待っている半開き接続の置き場。</dd>
+          <dt>accept キュー</dt><dd>handshake を終え、アプリの accept() を待つ完成済み接続の行列。長さは backlog と somaxconn の小さい方。</dd>
+          <dt>backlog</dt><dd>listen() に渡す accept キューの長さの希望値。somaxconn を超える分は切り詰められる。</dd>
+          <dt>somaxconn</dt><dd>backlog の上限を決めるカーネルパラメータ。Linux 5.4 以降の既定は 4096。</dd>
+          <dt>RTO</dt><dd>応答が無いと判断して再送するまでの待ち時間。SYN の初回は 1 秒。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://blog.cloudflare.com/syn-packet-handling-in-the-wild/">SYN packet handling in the wild (Cloudflare)</a> — SYN キューと accept キュー、満杯時に捨てられるパケット、ss の読み方を実運用の視点で解説している。</li>
+          <li><a href="https://man7.org/linux/man-pages/man2/listen.2.html">listen(2) — Linux manual page</a> — backlog の意味と somaxconn による切り詰め、既定値の変遷が一次資料で確認できる。</li>
+          <li><a href="https://docs.kernel.org/networking/ip-sysctl.html">IP Sysctl — The Linux Kernel documentation</a> — somaxconn・tcp_abort_on_overflow・tcp_synack_retries など本記事のパラメータの公式定義。</li>
+          <li><a href="https://www.rfc-editor.org/rfc/rfc6298.html">RFC 6298: Computing TCP's Retransmission Timer</a> — 初期 RTO 1 秒と、タイムアウトごとに待ち時間を倍にする規則の出典。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <section class="section recent-articles">
+      <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-12-25.html">Secret に入れたはずなのに、なぜパスワードは base64 -d の一発で読めてしまうのか？</a></h3>
+        <div class="summary">Secret の base64 は暗号ではなく、etcd にも既定で平文で保存される。encryption at rest が守る範囲と、RBAC の list 権限・Pod 作成権限という本当の読み取り経路を解説する。</div>
+        <div class="meta"><span class="tag tag-container">Container</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-25</span></div>
+      </div>
+      <div class="card">
+        <h3><a href="archive/2026-12-24.html">Button.tsx を button.tsx に直しただけなのに、なぜ git は何も変わっていないと言い、CI だけが落ちるのか？</a></h3>
+        <div class="summary">macOS のファイルシステムは大文字小文字を区別せず git も core.ignoreCase で大文字違いを同一視するため、大文字だけの改名は git mv -f で記録しないと Linux の CI で初めて壊れる。</div>
+        <div class="meta"><span class="tag tag-dev">Dev</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-24</span></div>
+      </div>
+      <div class="card">
+        <h3><a href="archive/2026-12-23.html">ジョブを 1 件ずつ取り出しているのに、なぜ 2 つのワーカーが同じジョブを処理するのか？</a></h3>
+        <div class="summary">普通の SELECT はロックを取らないので SELECT と UPDATE の隙間で二重取りが起きる。FOR UPDATE の待ち行列、SKIP LOCKED の追い越しと代償、Solid Queue のハートビートまでを解説する。</div>
+        <div class="meta"><span class="tag tag-db">DB</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-23</span></div>
+      </div>
+      <div class="card">
+        <h3><a href="archive/2026-12-22.html">DB の ID は 9007199254740993 なのに、なぜ画面に出る ID は末尾がずれるのか？</a></h3>
+        <div class="summary">JS の number は倍精度浮動小数点数なので、JSON.parse は 2^53 を超える整数 ID を黙って丸める。Snowflake 型 ID が境界を超える理由と、Go の string タグ・UseNumber・context.source での対策を解説する。</div>
+        <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-22</span></div>
+      </div>
+      <div class="recent-more"><a href="./">アーカイブですべて見る →</a></div>
+    </section>
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>
