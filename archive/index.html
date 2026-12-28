@@ -40,7 +40,7 @@
         <button class="chip" data-cat="container">Container <span class="chip-count">25</span></button>
         <button class="chip" data-cat="network">Network <span class="chip-count">24</span></button>
         <button class="chip" data-cat="lang">Lang <span class="chip-count">23</span></button>
-        <button class="chip" data-cat="db">DB <span class="chip-count">21</span></button>
+        <button class="chip" data-cat="db">DB <span class="chip-count">22</span></button>
         <button class="chip" data-cat="security">Security <span class="chip-count">12</span></button>
         <button class="chip" data-cat="dev">Dev <span class="chip-count">11</span></button>
         <button class="chip" data-cat="arch">Arch <span class="chip-count">10</span></button>
@@ -63,6 +63,13 @@
 
     <section class="section month" data-month="2026-12">
       <div class="section-title">2026 年 12 月 <span class="count"></span></div>
+      <div class="card" data-cat="db" data-diff="基礎"
+           data-search="timeout: 5000 と書いたのに、なぜ sqlite は待たずに「database is locked」を返すのか？ sqlite の書き手はファイル全体で同時に 1 人。busy_timeout は空きを待つ設定だが、読み取りから書き込みへ昇格する deferred トランザクションは待っても無駄なため timeout を無視して即失敗する。" data-terms="SQLITE_BUSY / busy_timeout / DEFERRED トランザクション / BEGIN IMMEDIATE / WAL / RESERVED ロック">
+        <h3><a href="2026-12-28.html">timeout: 5000 と書いたのに、なぜ SQLite は待たずに「database is locked」を返すのか？</a></h3>
+        <div class="summary">SQLite の書き手はファイル全体で同時に 1 人。busy_timeout は空きを待つ設定だが、読み取りから書き込みへ昇格する DEFERRED トランザクションは待っても無駄なため timeout を無視して即失敗する。</div>
+        <div class="term-hit"></div>
+        <div class="meta"><span class="tag tag-db">DB</span><span>🌿 基礎</span><span>⏱ 約 8 分</span><span>2026-12-28</span></div>
+      </div>
       <div class="card" data-cat="network" data-diff="基礎"
            data-search="サーバーはエラーを 1 行も出していないのに、なぜアクセスが集中した瞬間だけ接続に 1 秒以上かかるのか？ tcp 接続は accept() より前にカーネルが完成させて accept キューに並べ、あふれた syn は黙って捨てられるため、アプリログに痕跡の無い 1 秒単位の接続遅延が起きる。" data-terms="3-way handshake / SYN キュー / accept キュー / backlog / somaxconn / RTO">
         <h3><a href="2026-12-27.html">サーバーはエラーを 1 行も出していないのに、なぜアクセスが集中した瞬間だけ接続に 1 秒以上かかるのか？</a></h3>

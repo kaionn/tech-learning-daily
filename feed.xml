@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-27T10:00:38+09:00</updated>
+  <updated>2026-12-28T10:26:47+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>timeout: 5000 と書いたのに、なぜ SQLite は待たずに「database is locked」を返すのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-28.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-28.html</id>
+    <updated>2026-12-28T10:26:47+09:00</updated>
+    <summary>SQLite の書き手はファイル全体で同時に 1 人で、ロックが取れなければ既定では即 SQLITE_BUSY。busy_timeout で待てるが、読んでから書く DEFERRED トランザクションは待たずに失敗するため BEGIN IMMEDIATE で始める。</summary>
+  </entry>
   <entry>
     <title>サーバーはエラーを 1 行も出していないのに、なぜアクセスが集中した瞬間だけ接続に 1 秒以上かかるのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-27.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-12-16.html</id>
     <updated>2026-12-16T00:32:50+09:00</updated>
     <summary>ハッシュテーブルは挿入順を記録せず、Go 1 は走査順をわざと予測不能にしている。Python・Ruby は挿入順を別に持ち、JS は整数キーを昇順で先に返す。順序が要るならキーを並べ替える。</summary>
-  </entry>
-  <entry>
-    <title>ファイル名にスペースが 1 つあっただけなのに、なぜシェルスクリプトは存在しないファイルを消そうとするのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-14.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-12-14.html</id>
-    <updated>2026-12-14T18:39:47+09:00</updated>
-    <summary>引用符なしの $f は展開後に IFS で単語分割されグロブ展開もされるため、"$f"・"$@"・配列で 1 値 1 引数を保つ必要がある。</summary>
   </entry>
 </feed>
