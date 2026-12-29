@@ -154,30 +154,6 @@ ls -ln /tmp/uidtest</pre>
     </article>
 
     <!-- recent:start -->
-    <section class="section recent-articles">
-      <div class="section-title">最近の記事</div>
-      <div class="card">
-        <h3><a href="archive/2026-12-09.html">reset --hard で消したはずなのに、なぜ git のコミットは reflog から戻せるのか？</a></h3>
-        <div class="summary">reset --hard が動かすのはブランチの名札だけで、コミット本体は残る。名札の移動記録 reflog から旧位置を拾えば戻せるが、ローカル専用で期限があり、未コミットの変更は対象外。</div>
-        <div class="meta"><span class="tag tag-dev">Dev</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-09</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-12-08.html">見た目は同じ「が」なのに、なぜ文字列比較は一致しないのか？</a></h3>
-        <div class="summary">「が」は 1 文字（U+304C）でも「か」＋結合用濁点（U+3099）でも書け、バイト比較は両者を別物と判定する。Mac の APFS は違いを隠すが Linux や DB で表面化するので、入力境界で NFC に揃え、全角・半角の吸収は NFKC の検索キーで行う。</div>
-        <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-08</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-12-07.html">Pod を 3 台に増やしたのに、なぜ gRPC のリクエストは 1 台にしか届かないのか？</a></h3>
-        <div class="summary">Kubernetes の Service は接続単位で Pod を選び、gRPC は 1 本の HTTP/2 接続に全 RPC を多重化するため、Pod を増やしても負荷が 1 台に偏る。その仕組みと 3 系統の対策。</div>
-        <div class="meta"><span class="tag tag-container">Container</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-07</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-12-06.html">スクリプトで cd も export もしたのに、なぜ実行後のターミナルには何も残らないのか？</a></h3>
-        <div class="summary">シェルはスクリプトを子プロセスで実行し、子は親の作業ディレクトリと環境変数のコピーを持つだけなので、cd や export は親に戻らない。source・シェル関数・eval での取り込みという 3 つの回避策まで。</div>
-        <div class="meta"><span class="tag tag-dev">Dev</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-06</span></div>
-      </div>
-      <div class="recent-more"><a href="./">アーカイブですべて見る →</a></div>
-    </section>
     <!-- recent:end -->
 
     <footer>

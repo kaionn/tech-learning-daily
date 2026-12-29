@@ -164,30 +164,6 @@ docker rm -f all</pre>
     </article>
 
 <!-- recent:start -->
-    <section class="section recent-articles">
-      <div class="section-title">最近の記事</div>
-      <div class="card">
-        <h3><a href="archive/2026-11-04.html">同じ 20 件を取るだけなのに、なぜ 5 万ページ目は 1 ページ目より何百倍も遅いのか？</a></h3>
-        <div class="summary">OFFSET は捨てる行も読むため深いページほど遅くなる。前ページ最後のキー値から読む keyset ページネーションの仕組みと、行値比較・find_each・結果のずれまで解説。</div>
-        <div class="meta"><span class="tag tag-db">DB</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-11-04</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-11-03.html">Mac では動いたイメージなのに、なぜ本番サーバーでは exec format error で起動しないのか？</a></h3>
-        <div class="summary">Apple Silicon で普通に build したイメージは arm64 専用になり、amd64 サーバーではカーネルが機械語を拒否して exec format error になる。イメージインデックスの仕組み、Mac で amd64 が動く binfmt_misc/QEMU の裏側、--platform と BUILDPLATFORM/TARGETARCH での対策を解説。</div>
-        <div class="meta"><span class="tag tag-container">Container</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-11-03</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-11-02.html">同じサーバーに 200 バイト送るだけなのに、なぜ 2 回に分けて write すると 40ms 遅れるのか？</a></h3>
-        <div class="summary">Nagle アルゴリズムと delayed ACK が互いを待ち合うと、2 回に分けた小さな write が Linux では約 40ms 止まる。仕組みと TCP_NODELAY・write の集約による対策、言語ごとの既定値を解説する。</div>
-        <div class="meta"><span class="tag tag-network">Network</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-11-02</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-11-01.html">終了時刻から開始時刻を引いただけなのに、なぜ処理時間がマイナスになるのか？</a></h3>
-        <div class="summary">OS には現在時刻を表す壁時計（CLOCK_REALTIME）と経過時間専用のモノトニッククロックがあり、壁時計は NTP のステップ補正や手動設定で後ろへ飛ぶため時刻の引き算は負になりうる。Cloudflare のうるう秒障害、Go 1.9 の透過的モノトニック時刻と UTC()・JSON 化で剥がれる落とし穴、Ruby/JS/Python の使い分けを解説。</div>
-        <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-11-01</span></div>
-      </div>
-      <div class="recent-more"><a href="./">アーカイブですべて見る →</a></div>
-    </section>
     <!-- recent:end -->
 
     <footer>
