@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — df では 30% しか使っていないのに、なぜ「No space left on device」で書き込めないのか？</title>
+  <meta name="description" content="ファイルを作るにはデータ用ブロックとは別に inode が 1 つ要る。ext4 は inode 数をフォーマット時に固定するため、小さなファイルが大量にあると容量が残っていても作成に失敗する。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — df では 30% しか使っていないのに、なぜ「No space left on device」で書き込めないのか？">
+  <meta property="og:description" content="ファイルを作るにはデータ用ブロックとは別に inode が 1 つ要る。ext4 は inode 数をフォーマット時に固定するため、小さなファイルが大量にあると容量が残っていても作成に失敗する。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-29.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-29 (Tue) — 第 165 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-infra">Infra</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">df では 30% しか使っていないのに、なぜ「No space left on device」で書き込めないのか？</h2>
+      <p class="lead">アプリのログに <code>No space left on device</code> が出始めた。慌ててサーバーに入り <code>df -h</code> を叩くと、使用率は 30% で空きは何十 GB もある。<code>rm</code> したログをプロセスが握っている可能性も考えたが、再起動しても直らない。ディスクに空きがあるのに「空きがない」と言われるとき、足りていないのは何なのか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>ファイルを 1 つ作るには、中身を置くデータブロックとは別に、メタデータを置く inode が 1 つ要る。どちらが尽きても <code>ENOSPC</code>（No space left on device）になる。</li>
+          <li>ext4 は inode の総数を <code>mkfs</code> の時点で決めて固定する。既定では 16 KiB あたり 1 個なので、平均サイズがそれより小さいファイルが大量にあると容量より先に inode が尽きる。</li>
+          <li>確認は <code>df -h</code> ではなく <code>df -i</code>。原因の多くは消されずに溜まる小さなファイル（セッション・キャッシュ・一時ファイル）で、掃除するか、作り直す時に inode 数を増やす。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>ファイルは「中身」と「名札」と「台帳の 1 行」でできている</h3>
+        <p>Linux のファイルシステムでは、1 つのファイルが 3 つの部品に分かれて保存されている。中身のバイト列を置く<strong>データブロック</strong>（ext4 の既定では 4 KiB 単位の区画）、ファイルの所有者・権限・サイズ・タイムスタンプ・中身がどのブロックにあるかを記録する <strong>inode</strong>（index node。ファイル 1 つにつき 1 つ割り当てられるメタデータの記録）、そして「この名前は何番の inode か」を記録する<strong>ディレクトリエントリ</strong>である。</p>
+        <p>inode にはファイル名が入っていない。ファイル名はディレクトリ側にあり、inode 番号を指しているだけだ。<code>ls -i</code> で表示される数字がこの inode 番号で、ハードリンクとは同じ inode 番号を指す名前を 2 つ作ることにすぎない。</p>
+        <pre class="diagram">ディレクトリ /var/app/sess
+┌──────────────┬────────┐
+│ 名前         │ inode# │
+├──────────────┼────────┤
+│ sess_a1      │ 1201   │──┐
+│ sess_b7      │ 1202   │─┐│
+└──────────────┴────────┘ ││
+                          ▼▼
+inode テーブル（個数は mkfs 時に固定）
+┌──────┬────────────────────┐
+│ 1201 │ 所有者 権限 サイズ │──▶ ブロック
+│ 1202 │ 所有者 権限 サイズ │──▶ ブロック
+│ 1203 │ （空き）           │
+│  …   │                    │
+└──────┴────────────────────┘</pre>
+        <p>新しいファイルを作るとき、カーネルは空いている inode を 1 つ確保し、ディレクトリにエントリを書き、書き込みが来たらデータブロックを確保する。空のファイルでもデータブロックは使わないが、inode は必ず 1 つ使う。ここに「容量は減らないのに尽きる資源」が生まれる。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>ext4 は inode の数をフォーマットした瞬間に決めてしまう</h3>
+        <p>ext4 の inode は、ディスク上の<strong>inode テーブル</strong>という固定長の配列に並んでいる。カーネルのドキュメントは inode テーブルを「<code>struct ext4_inode</code> の線形配列」と説明しており、ブロックグループごとに収める inode の個数がスーパーブロックに記録されている。つまり inode の総数はファイルシステムの形として決まっており、ファイルが増えたからといってその場で増えることはない。</p>
+        <p>その総数を決めるのが <code>mke2fs</code>（<code>mkfs.ext4</code> の実体）の <code>inode_ratio</code> で、「何バイトの容量ごとに inode を 1 つ用意するか」を表す。多くのディストリビューションの <code>/etc/mke2fs.conf</code> は既定で次のように書いている。</p>
+        <pre class="code">[defaults]
+	blocksize = 4096
+	inode_size = 256
+	inode_ratio = 16384</pre>
+        <p>100 GiB のディスクなら 100 GiB ÷ 16 KiB で約 655 万個の inode が作られる。これは「ファイルの平均サイズは 16 KiB くらいだろう」という見積もりでもある。1 KiB のセッションファイルばかりを書き続けると、各ファイルは 4 KiB ブロックを 1 つずつ使うので、655 万個に達した時点でもデータは 25 GiB 程度しか使っていない。<code>df -h</code> が 30% 未満を示したまま、新しいファイルは 1 つも作れなくなる。</p>
+        <p><code>mke2fs</code> の man page は「この比率はファイルシステム作成後に変更できない」と明記している。例外はファイルシステムの拡張で、リサイズすると比率を保つように inode 数も増える。運用中のディスクで inode だけを足す方法は無い、と考えてよい。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>コインロッカーの棚だ。棚の総容量（ディスク容量）とは別に、扉の数（inode 数）が設置時に決まっている。小さな封筒を 1 枚ずつ別の扉に入れていくと、棚の中はスカスカなのに扉が全部埋まり、次の客は荷物を入れられない。扉の数を後から増やすには棚ごと作り直すしかない。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>同じエラーなのに、df -h では原因が見えない</h3>
+        <p>容量が尽きた場合も inode が尽きた場合も、システムコールが返すエラーは同じ <code>ENOSPC</code> で、メッセージも同じ <code>No space left on device</code> になる。<code>open(2)</code> の man page はこのエラーを「作成しようとしたパスのあるデバイスに新しいファイルを置く余地がない」と説明しており、どちらの資源が足りないのかは区別しない。</p>
+        <p>そのため調べる側が見分けるしかない。<code>df -h</code> はブロックの使用量、<code>df -i</code> は inode の使用量を表示する。エラーが出ているのに <code>df -h</code> に余裕があれば、まず <code>df -i</code> の <code>IUse%</code> が 100% になっていないかを見る。</p>
+        <pre class="code">$ df -i /
+Filesystem      Inodes   IUsed IFree IUse% Mounted on
+/dev/nvme0n1p1 6553600 6553600     0  100% /</pre>
+        <p>inode 切れの症状には特徴がある。既存ファイルへの追記はブロックが空いている限り成功し続け、新規ファイルの作成だけが失敗する。そのため「ログは出続けているのに、デプロイで新しいファイルを置く段階だけ落ちる」「アップロードは失敗するのに DB は動いている」といった、片方だけ壊れた状態になりやすい。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>どこで inode が消費されているかを探し、どう直すか</h3>
+        <p>犯人探しには、容量ではなくファイル数で集計するコマンドを使う。GNU coreutils の <code>du</code> は <code>--inodes</code> を付けるとディレクトリごとの inode 数を数えられる。<code>-x</code> で別のファイルシステムに降りないようにしておく。</p>
+        <pre class="code">sudo du -x --inodes / 2&gt;/dev/null | sort -n | tail -n 15</pre>
+        <p>典型的な発生源は、消す仕組みのない小さなファイルの山である。ファイル保存型のセッション、ローカルのキャッシュディレクトリ、送れずに溜まったメールキュー、ビルドや CI が残す一時ファイル、削除されないまま残る古い Docker イメージのレイヤー（<code>/var/lib/docker</code> もホストのファイルシステム上にある）などが挙がる。容量の監視だけでは、この種の増え方には気づけない。</p>
+        <p>直し方は 2 段階に分かれる。当面は不要なファイルを消せば inode は戻る。ただし削除しても、そのファイルを開いたままのプロセスがいる間やハードリンクが残っている間は inode は解放されない。恒久対策は、発生源にローテーションや TTL を入れることと、小さなファイルが大量に出ると分かっているボリュームを作り直す時に <code>mkfs.ext4 -i 4096</code>（4 KiB ごとに 1 つ）や <code>-N</code>（総数の直接指定）で inode を多めに確保することである。</p>
+        <p>ファイルシステムの種類によって事情は変わる。XFS は inode をフォーマット時に固定数だけ並べるのではなく必要に応じて確保し、<code>maxpct</code> で inode に使える容量の割合に上限を設ける（<code>mkfs.xfs</code> の既定は 1 TB 未満で 25%）。コンテナでよく使う tmpfs は <code>nr_inodes</code> マウントオプションで上限を持ち、既定は物理メモリのページ数の半分である。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>EC2 や VM のルートボリュームが ext4 のまま何年も動いているサーバーで、PHP や Rails のファイルセッション、画像のサムネイルキャッシュ、<code>node_modules</code> を毎回展開する CI ランナーなどが原因になりやすい。監視を容量の閾値だけで組んでいると、アラートが一度も鳴らないまま障害になる。node_exporter を使っているなら <code>node_filesystem_files_free</code> が inode の空き数なので、容量と並べてアラートを置いておくとよい。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>inode を 100 個に制限した tmpfs をコンテナ内に作り、空のファイルを作り続けて、容量 0% のまま作成が失敗するのを確かめる。</p>
+        <pre class="code">docker run --rm --tmpfs /t:size=10m,nr_inodes=100 alpine sh -c '
+cd /t
+i=0; while touch f$i 2&gt;/dev/null; do i=$((i+1)); done
+echo "created $i files"
+touch extra
+df -h /t; df -i /t
+dd if=/dev/zero of=f0 bs=1M count=3 &amp;&amp; ls -l f0'</pre>
+        <p>99 個（ルートディレクトリ自身が 1 個使う）でファイル作成が止まり、<code>touch extra</code> が <code>No space left on device</code> で失敗する。そのとき <code>df -h</code> の Use% は 0%、<code>df -i</code> は 100% を示す。最後の <code>dd</code> は既存ファイル <code>f0</code> に 3 MB を書き込めることを示しており、新しい inode を要求しない書き込みは通ることが分かる。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">No space left on device は容量が満杯という意味だ</span> — 同じエラーは inode が尽きた時にも返る。<code>df -h</code> に余裕があるなら <code>df -i</code> を見る。</li>
+          <li><span class="wrong">ファイルを消せば必ず inode はすぐ空く</span> — inode が解放されるのはリンク数が 0 になり、かつどのプロセスも開いていない時だけだ。ハードリンクや開きっぱなしのファイルがあると減らない。</li>
+          <li><span class="wrong">inode が足りなければ tune2fs で後から増やせる</span> — ext4 の inode 比率は作成後に変えられない。増やせるのはファイルシステムを拡張した時か、作り直した時だけである。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>inode</dt><dd>ファイル 1 つにつき 1 つ割り当てられる、所有者・権限・サイズ・データの位置などのメタデータ記録。ファイル名は含まない。</dd>
+          <dt>データブロック</dt><dd>ファイルの中身を置くディスク上の固定長の区画。ext4 の既定は 4 KiB。</dd>
+          <dt>ディレクトリエントリ</dt><dd>ファイル名と inode 番号の対応を記録したディレクトリ内の 1 行。</dd>
+          <dt>inode_ratio</dt><dd>mke2fs が何バイトごとに inode を 1 つ用意するかを決める値。作成後は変更できない。</dd>
+          <dt>ENOSPC</dt><dd>No space left on device の errno。ブロック切れと inode 切れを区別しない。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://www.kernel.org/doc/html/latest/filesystems/ext4/inodes.html">ext4 Data Structures: Index Nodes (kernel.org)</a> — inode テーブルの配置と inode に何が入っているかを一次資料で確認できる。</li>
+          <li><a href="https://man7.org/linux/man-pages/man8/mke2fs.8.html">mke2fs(8) man page</a> — <code>-i</code> / <code>-N</code> / <code>-m</code> の意味と、比率が後から変えられないことの記述がある。</li>
+          <li><a href="https://man7.org/linux/man-pages/man5/mke2fs.conf.5.html">mke2fs.conf(5) man page</a> — <code>inode_ratio</code> を用途別（small / news / largefile など）に切り替える設定ファイルの書き方。</li>
+          <li><a href="https://www.kernel.org/doc/html/latest/filesystems/tmpfs.html">Tmpfs (kernel.org)</a> — tmpfs の <code>nr_inodes</code> の既定値と、inode 領域が拡張属性にも使われる点の説明。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>

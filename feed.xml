@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-28T10:26:47+09:00</updated>
+  <updated>2026-12-29T12:49:33+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>df では 30% しか使っていないのに、なぜ「No space left on device」で書き込めないのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-29.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-29.html</id>
+    <updated>2026-12-29T12:49:33+09:00</updated>
+    <summary>ファイル作成にはブロックとは別に inode が 1 つ要り、ext4 は inode 数を mkfs 時に固定する。小さなファイルが溜まると容量が残っていても ENOSPC になるので df -i で確認する。</summary>
+  </entry>
   <entry>
     <title>timeout: 5000 と書いたのに、なぜ SQLite は待たずに「database is locked」を返すのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-28.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-12-16-2.html</id>
     <updated>2026-12-16T18:35:16+09:00</updated>
     <summary>ルーターは送信元のアドレスとポートを書き換えて変換表に記録し、返事を元の端末へ戻す。表は行きの通信でしか作られず無通信で消えるため、外から繋がらず、AWS NAT ゲートウェイでは 350 秒放置した接続がリセットされる。</summary>
-  </entry>
-  <entry>
-    <title>同じ map を 2 回 range しただけなのに、なぜ Go は毎回違う順番でキーを返すのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-16.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-12-16.html</id>
-    <updated>2026-12-16T00:32:50+09:00</updated>
-    <summary>ハッシュテーブルは挿入順を記録せず、Go 1 は走査順をわざと予測不能にしている。Python・Ruby は挿入順を別に持ち、JS は整数キーを昇順で先に返す。順序が要るならキーを並べ替える。</summary>
   </entry>
 </feed>
