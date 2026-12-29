@@ -61,6 +61,7 @@ YESTERDAY=$(TZ=Asia/Tokyo date -d 'yesterday' '+%Y-%m-%d' 2>/dev/null || TZ=Asia
 if [ -f index.html ] && grep -q "$YESTERDAY" index.html && [ ! -f "archive/${YESTERDAY}.html" ]; then
   cp index.html "archive/${YESTERDAY}.html"
   sed -i 's|href="style.css"|href="../style.css"|; s|href="feed.xml"|href="../feed.xml"|; s|href="archive/"|href="./"|' "archive/${YESTERDAY}.html"
+  python3 scripts/clear_recent.py "archive/${YESTERDAY}.html"
   sed -i "s|<meta property=\"og:url\" content=\"[^\"]*\">|<meta property=\"og:url\" content=\"https://tech-learn.kaion-lab.com/archive/${YESTERDAY}.html\">|" "archive/${YESTERDAY}.html"
 fi
 ```
@@ -294,6 +295,7 @@ N=1; ARCHIVE="archive/${TODAY}.html"
 while [ -f "$ARCHIVE" ]; do N=$((N+1)); ARCHIVE="archive/${TODAY}-${N}.html"; done
 cp index.html "$ARCHIVE"
 sed -i 's|href="style.css"|href="../style.css"|; s|href="feed.xml"|href="../feed.xml"|; s|href="archive/"|href="./"|' "$ARCHIVE"
+python3 scripts/clear_recent.py "$ARCHIVE"
 sed -i "s|<meta property=\"og:url\" content=\"[^\"]*\">|<meta property=\"og:url\" content=\"https://tech-learn.kaion-lab.com/${ARCHIVE}\">|" "$ARCHIVE"
 ```
 
