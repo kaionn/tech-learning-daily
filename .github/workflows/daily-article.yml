@@ -90,3 +90,60 @@ jobs:
     secrets:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  # generate-and-deploy / deploy のどちらかが failure のときだけ webhook へ通知する。
+  # deploy は pushed != 'true' で skipped になりうるため、result == 'failure' のみを見る
+  # （success / skipped / cancelled では動かない）。
+  # checkout も repo の script 参照もしない（通知経路の依存を減らすため）ので permissions は空で足りる。
+  notify-failure:
+    needs: [generate-and-deploy, deploy]
+    if: ${{ always() && (needs.generate-and-deploy.result == 'failure' || needs.deploy.result == 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Notify failure webhook
+        env:
+          GROKBOT_FAILURE_WEBHOOK_URL: ${{ secrets.GROKBOT_FAILURE_WEBHOOK_URL }}
+          GROKBOT_FAILURE_WEBHOOK_SECRET: ${{ secrets.GROKBOT_FAILURE_WEBHOOK_SECRET }}
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          REPO: ${{ github.repository }}
+          WORKFLOW: ${{ github.workflow }}
+          RUN_ID: ${{ github.run_id }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # 未登録の secret で既存運用を壊さない（URL・認証値は値を出さずスキップ理由だけ出す）
+          if [ -z "${GROKBOT_FAILURE_WEBHOOK_URL:-}" ] || [ -z "${GROKBOT_FAILURE_WEBHOOK_SECRET:-}" ]; then
+            echo "::warning::GROKBOT_FAILURE_WEBHOOK_URL / GROKBOT_FAILURE_WEBHOOK_SECRET のどちらかが未設定のため、失敗通知をスキップした"
+            exit 0
+          fi
+          # needs のうち result が failure のジョブ名をカンマ区切りにする
+          FAILED_JOBS=$(jq -r '[to_entries[] | select(.value.result == "failure") | .key] | join(",")' <<<"$NEEDS_JSON")
+          JST_TIME=$(TZ=Asia/Tokyo date '+%Y-%m-%d %H:%M JST')
+          PAYLOAD=$(jq -n \
+            --arg repo "$REPO" \
+            --arg workflow "$WORKFLOW" \
+            --arg runId "$RUN_ID" \
+            --arg runUrl "https://github.com/${REPO}/actions/runs/${RUN_ID}" \
+            --arg sha "$SHA" \
+            --arg failedJobs "$FAILED_JOBS" \
+            --arg jstTime "$JST_TIME" \
+            '{source: "morning-sites-ci", event: "workflow.failure", repo: $repo, workflow: $workflow, runId: $runId, runUrl: $runUrl, sha: $sha, failedJobs: $failedJobs, jstTime: $jstTime}')
+          # curl のエラー出力は host 名（= URL の一部）を含むので捨て、独自の短い文言だけ出す。
+          # Authorization は printf（bash 組み込み）経由のヘッダファイルで渡し、コマンドラインに載せない。
+          WORK=$(mktemp -d)
+          trap 'rm -rf "$WORK"' EXIT
+          rc=0
+          code=$(curl --fail-with-body --silent --show-error --max-time 15 \
+            --request POST \
+            --header 'Content-Type: application/json' \
+            --header @<(printf 'Authorization: Bearer %s\n' "$GROKBOT_FAILURE_WEBHOOK_SECRET") \
+            --data-binary "$PAYLOAD" \
+            --output "$WORK/response" --write-out '%{http_code}' \
+            "$GROKBOT_FAILURE_WEBHOOK_URL" 2>/dev/null) || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::失敗通知の webhook POST に失敗した (curl exit=${rc}, http=${code:-none})"
+            exit 1
+          fi
+          echo "失敗通知を送信した (http=${code})"

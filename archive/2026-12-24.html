@@ -149,30 +149,6 @@ git ls-files</pre>
     </article>
 
     <!-- recent:start -->
-    <section class="section recent-articles">
-      <div class="section-title">最近の記事</div>
-      <div class="card">
-        <h3><a href="archive/2026-12-22.html">DB の ID は 9007199254740993 なのに、なぜ画面に出る ID は末尾がずれるのか？</a></h3>
-        <div class="summary">JS の number は倍精度浮動小数点数なので、JSON.parse は 2^53 を超える整数 ID を黙って丸める。Snowflake 型 ID が境界を超える理由と、Go の string タグ・UseNumber・context.source での対策を解説する。</div>
-        <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-22</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-12-21.html">resp.Body.Close() も書いたのに、なぜ Go の HTTP クライアントは毎回新しい TCP 接続を張るのか？</a></h3>
-        <div class="summary">Go の http.Client は HTTP/1 の本文を読み残して閉じた接続と、ホストごとのアイドル上限（既定 2 本）を超えた接続を捨てる。その 2 つの経路と、MaxIdleConnsPerHost・httptrace での確かめ方を解説する。</div>
-        <div class="meta"><span class="tag tag-network">Network</span><span>🌿 基礎</span><span>⏱ 約 8 分</span><span>2026-12-21</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-12-20.html">数字の配列を sort() しただけなのに、なぜ JS は 10 を 9 より前に並べるのか？</a></h3>
-        <div class="summary">比較関数を渡さない sort() は要素を文字列にして UTF-16 コード単位の順に比べるため 10 が 9 より前に来る。a - b の比較関数、真偽値を返す比較関数の落とし穴、in-place と安定性、Intl.Collator の numeric まで解説する。</div>
-        <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-20</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-12-19.html">depends_on: db と書いたのに、なぜアプリは起動直後に DB 接続エラーで落ちるのか？</a></h3>
-        <div class="summary">Compose の depends_on は既定でコンテナの起動しか待たない。healthcheck の判定と condition: service_healthy で DB の準備完了を待たせる仕組みと、それでもアプリ側のリトライが要る理由。</div>
-        <div class="meta"><span class="tag tag-container">Container</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-19</span></div>
-      </div>
-      <div class="recent-more"><a href="./">アーカイブですべて見る →</a></div>
-    </section>
     <!-- recent:end -->
 
     <footer>

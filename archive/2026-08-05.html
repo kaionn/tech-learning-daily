@@ -134,30 +134,6 @@ console.log('2: 同期処理(末尾)');
     </article>
 
     <!-- recent:start -->
-    <section class="section recent-articles">
-      <div class="section-title">最近の記事</div>
-      <div class="card">
-        <h3><a href="archive/2026-08-03.html">メトリクス・ログ・トレース、同じ障害を見るのになぜ3つ要るのか？</a></h3>
-        <div class="summary">メトリクスは個々のリクエストを捨てて集計するから安く常時収集できるが「誰が遅いか」は分からない。ログはtrace-idで結びつけて初めてトレースという1本の経路につながる仕組みを解説。</div>
-        <div class="meta"><span class="tag tag-obs">Obs</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-08-03</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-08-02.html">同じ注文が二回処理された。メッセージキューの「重複」はなぜ起こるのか？</a></h3>
-        <div class="summary">SQSやRabbitMQは失うより重複させるat-least-once配信を採用しており、重複はブローカーがack有無しか見ていないために起きる仕様である。冪等性キーによる無害化と、FIFOキューでも消費側の冪等性が必要な理由を解説。</div>
-        <div class="meta"><span class="tag tag-arch">Arch</span><span>🌿 基礎</span><span>⏱ 約 8 分</span><span>2026-08-02</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-08-01.html">キャッシュの有効期限が切れた瞬間、裏で何が起きているのか？</a></h3>
-        <div class="summary">TTL は新鮮さとオリジン負荷のトレードオフであり、Vary によるキャッシュキー設計を誤ると誤配信が起きる。TTL失効直後の同時アクセスが招くキャッシュスタンピードを、stale-while-revalidateがどう防ぐかを解説。</div>
-        <div class="meta"><span class="tag tag-arch">Arch</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-08-01</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-07-31.html">HTTPS の鍵マークは、いったい何を保証しているのか？</a></h3>
-        <div class="summary">TLS ハンドシェイクは証明書チェーンによる本人確認とECDHEによる使い捨て鍵の合意を行う。TLS 1.3で静的RSA鍵交換が廃止され前方秘匿性が標準になった理由を、1-RTTのメッセージフローとあわせて解説。</div>
-        <div class="meta"><span class="tag tag-network">Network</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-07-31</span></div>
-      </div>
-      <div class="recent-more"><a href="./">アーカイブですべて見る →</a></div>
-    </section>
     <!-- recent:end -->
 
     <footer>
