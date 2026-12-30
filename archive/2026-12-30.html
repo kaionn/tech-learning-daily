@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — UTF-8 で書き出した CSV なのに、なぜ Excel で開くと「蜷榊燕」のように化けるのか？</title>
+  <meta name="description" content="テキストファイルは自分の文字コードを記録しないため、BOM の無い UTF-8 の CSV を Excel が別の文字コードで読み違える。BOM の正体と副作用までを解説する。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — UTF-8 で書き出した CSV なのに、なぜ Excel で開くと「蜷榊燕」のように化けるのか？">
+  <meta property="og:description" content="テキストファイルは自分の文字コードを記録しないため、BOM の無い UTF-8 の CSV を Excel が別の文字コードで読み違える。BOM の正体と副作用までを解説する。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2026-12-30.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2026-12-30 (Wed) — 第 166 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-lang">Lang</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">UTF-8 で書き出した CSV なのに、なぜ Excel で開くと「蜷榊燕」のように化けるのか？</h2>
+      <p class="lead">管理画面に「CSV ダウンロード」を付けた翌日、「ヘッダーが『蜷榊燕』になっている」と問い合わせが来る。VS Code や Mac のテキストエディタで開くと「名前」と正しく読めるのに、Excel でダブルクリックした時だけ化ける。ファイルの中身は同じなのに、なぜ読み手によって結果が変わるのだろうか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>テキストファイルは「どの文字コードで書いたか」を中に記録しないので、読み手はバイト列から推測するしかない。</li>
+          <li>BOM の無い UTF-8 の CSV を Excel が日本語 Windows 由来の CP932 として読むと、「名前」のバイトが「蜷榊燕」に割り当て直される。</li>
+          <li>先頭に BOM（EF BB BF）を付けると Excel は UTF-8 と判断するが、BOM を想定しない読み手では先頭列名が化けるなどの副作用が出る。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>ファイルの中身は文字ではなくバイトの列である</h3>
+        <p>ディスク上の CSV に入っているのは文字ではなく、0〜255 の数値（バイト）の並びだけである。文字をバイトに変換する規則を<strong>文字コード</strong>（符号化方式）と呼び、同じ文字でも規則が違えばバイト列も変わる。</p>
+        <p>たとえば「名前」の 2 文字は、<strong>UTF-8</strong>（Unicode の全文字を 1〜4 バイトで表す、現在の Web の標準的な符号化方式）では <code>e5 90 8d e5 89 8d</code> の 6 バイトになる。一方、<strong>CP932</strong>（Windows の日本語環境で長く使われてきた Shift_JIS の Microsoft 拡張版。Microsoft のコードページ番号 932）では <code>96 bc 91 4f</code> の 4 バイトになる。</p>
+        <p>そしてプレーンテキストのファイルには「この 6 バイトは UTF-8 で書いた」という情報を書く欄が無い。画像ファイルが先頭に形式を示すシグネチャを持つのと違い、CSV は区切り文字と改行を並べただけの形式だからである。だから読み手は、何らかの手がかりから文字コードを推測するしかない。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>「蜷榊燕」は、UTF-8 のバイトを CP932 の表で引き直した結果である</h3>
+        <p>文字化けは、壊れたデータではなく「正しいバイト列を、書き手と違う規則で読んだ結果」である。UTF-8 で書いた「名前」の 6 バイトを CP932 の規則で区切り直すと、<code>e5 90</code> → 「蜷」、<code>8d e5</code> → 「榊」、<code>89 8d</code> → 「燕」と、たまたま実在する漢字に当たってしまう。</p>
+<pre class="diagram">書き手: UTF-8 で「名前」を保存
+┌────────┬────────┐
+│ 名     │ 前     │
+│e5 90 8d│e5 89 8d│
+└────────┴────────┘
+     同じ 6 バイトを CP932 で区切る
+┌─────┬─────┬─────┐
+│e5 90│8d e5│89 8d│
+│ 蜷  │ 榊  │ 燕  │
+└─────┴─────┴─────┘
+カンマ・数字・英字は両方式で同じ値
+  → 日本語だけが化けて見える</pre>
+        <p>化けるのが日本語だけで、カンマや数字、英字のヘッダーは無事なことにも理由がある。UTF-8 も CP932 も、ASCII の範囲（英数字や記号）は同じ 1 バイトの値で表すように作られている。そのため区切り文字のカンマは正しく認識され、表の形は崩れないまま、日本語のセルだけが別の漢字に置き換わる。</p>
+        <p>Excel がなぜ CP932 で読むのか。Microsoft のサポート記事は「BOM 付きで保存された UTF-8 の CSV なら通常どおり開ける」とし、BOM が無い場合はデータタブの「テキストまたは CSV から」で取り込む手順を案内している。つまりダブルクリックで開く経路では、BOM の無い UTF-8 は UTF-8 と判定されず、日本語 Windows では従来の CP932 として扱われることが多い。サーバーが <code>Content-Type: text/csv; charset=utf-8</code> を返していても効かないのは、この情報が HTTP ヘッダーに載っているだけで、ダウンロードしてディスクに保存した時点でファイルから切り離されるからである。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>数字だけが並んだ暗号文を、送り手と違う暗号表で解読するようなものだ。数字そのものは 1 つも間違っていないのに、引く表が違うので意味の通らない単語が出てくる。BOM は、暗号文の冒頭に貼られた「この表で読め」という付箋にあたる。付箋を知っている受け手は正しい表を選べるが、付箋を知らない受け手は付箋自体を本文の 1 文字目として読んでしまう。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>BOM は「これは UTF-8 だ」と知らせる 3 バイトの目印</h3>
+        <p><strong>BOM</strong>（Byte Order Mark）は、Unicode の文字 U+FEFF をファイルの先頭に置いたものである。本来は UTF-16 でバイトの並び順（ビッグエンディアンかリトルエンディアンか）を示すための仕組みだが、UTF-8 には並び順の問題が無い。Unicode の FAQ は、UTF-8 の BOM（<code>EF BB BF</code> の 3 バイト）を「UTF-8 であることを示すシグネチャ」としてのみ使われる、必須ではない目印と位置づけている。</p>
+        <p>Excel 向けの CSV を出力するなら、この 3 バイトを先頭に付ければよい。Python では標準の <code>utf-8-sig</code> コーデックを指定すると、書き込み時に最初の 1 回だけ BOM が付く。</p>
+<pre class="code"># Python: 書き込み時に先頭へ EF BB BF が付く
+with open("users.csv", "w", encoding="utf-8-sig", newline="") as f:
+    f.write("名前,金額\n山田,1000\n")
+
+# Rails: 生成した CSV 文字列の前に BOM を連結して返す
+send_data "﻿" + csv_string,
+          type: "text/csv", filename: "users.csv"</pre>
+        <p>付けない場合は UTF-8 のまま Excel 以外では正しく読め、付けた場合は Excel のダブルクリックでも正しく読める。出力先の主な利用者が Excel なのかプログラムなのかで、どちらを既定にするかを決めることになる。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>BOM を付ければ解決、とはならない</h3>
+        <p>BOM を付けた CSV は誰にとっても読みやすくなるように思える。しかし実際は、BOM を知らない読み手にとって先頭の 3 バイトはただのデータである。Python で <code>encoding="utf-8"</code> のまま読むと、先頭列の名前は <code>id</code> ではなく <code>﻿id</code> になり、<code>row["id"]</code> が <code>KeyError</code> になる。画面上では BOM が見えないため、「列名は合っているのに見つからない」という調べにくい不具合になる。</p>
+        <p>Unicode の FAQ も、ファイル先頭に特定の ASCII 文字を期待する形式では BOM が邪魔をすると注意しており、例としてシェルスクリプト先頭の <code>#!</code> を挙げている。BOM 付きで保存したスクリプトは、カーネルが <code>#!</code> を見つけられず期待どおりに起動しない。</p>
+        <p>取り込む側の対策は、「BOM があれば読み飛ばす」読み方を選ぶことである。Python の <code>utf-8-sig</code> は読み込み時に先頭の BOM があれば飛ばし、無ければ普通の UTF-8 として読む。Ruby では <code>File.open(path, "r:bom|utf-8")</code> のようにエンコーディングに <code>bom|</code> を付けると同様に扱える。逆に出力を CP932 に変えて Excel に合わせる方法もあるが、CP932 には絵文字や「𠮷」のような文字が無く、変換の時点でエラーになるか別の文字に置き換わる。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>最も多いのは管理画面の CSV エクスポートで、開発者は Mac のエディタで確認して問題なしと判断し、Windows の Excel を使う利用者だけが化けを報告してくる。逆向きの事故が CSV インポートで、利用者が Excel で編集して保存した CSV は先頭に BOM が付いていたり CP932 だったりするため、先頭列だけ取り込めない・日本語が化けるといった不具合になる。エクスポートは「誰が何で開くか」で BOM の有無を決め、インポートは <code>utf-8-sig</code> や <code>bom|utf-8</code> で BOM の有無の両方に耐える作りにしておくと、問い合わせの大半を防げる。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>同じバイト列を UTF-8 と CP932 で読み比べ、さらに BOM が列名にどう紛れ込むかを Mac 標準の Python で確かめる。</p>
+<pre class="code">python3 -c '
+b = "名前,金額\n".encode("utf-8")
+print(b.hex(" "))
+print(b.decode("cp932", errors="replace"))
+print("名前".encode("cp932").hex(" "))
+'
+
+printf "\xef\xbb\xbfid,name\n1,alice\n" > /tmp/bom.csv
+xxd /tmp/bom.csv | head -1
+python3 -c '
+import csv
+for enc in ["utf-8", "utf-8-sig"]:
+    with open("/tmp/bom.csv", encoding=enc) as f:
+        print(enc, csv.DictReader(f).fieldnames)
+'</pre>
+        <p>1 つ目では UTF-8 の <code>e5 90 8d e5 89 8d</code> が CP932 として読まれて「蜷榊燕」と表示され、カンマは化けずに残る。2 つ目では <code>xxd</code> の先頭に <code>efbb bf</code> が見え、<code>utf-8</code> で読むと列名が <code>'﻿id'</code>、<code>utf-8-sig</code> で読むと <code>'id'</code> になる違いが観察できる。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">文字化けしたデータは壊れている</span> — バイト列は 1 つも変わっておらず、読む側の文字コードの選択が違うだけである。正しい文字コードで読み直せば元に戻る（ただし化けた状態で上書き保存すると、その時点で本当に失われうる）。</li>
+          <li><span class="wrong">レスポンスに charset=utf-8 を付ければ Excel でも化けない</span> — charset は HTTP ヘッダーの情報で、ダウンロードしたファイルには残らない。Excel がファイルを開く時に手がかりにできるのはファイル内のバイト、つまり BOM である。</li>
+          <li><span class="wrong">BOM は付けておけば害が無い</span> — BOM を想定しない読み手では先頭 3 バイトがデータとして扱われ、先頭列名の不一致や <code>#!</code> の認識失敗を起こす。読み手に合わせて付け外しを選ぶものである。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>文字コード（符号化方式）</dt><dd>文字とバイト列を相互に変換する規則。同じ文字でも方式が違えばバイト列が変わる。</dd>
+          <dt>UTF-8</dt><dd>Unicode の全文字を 1〜4 バイトで表す符号化方式。ASCII の範囲は 1 バイトで ASCII と同じ値になる。</dd>
+          <dt>CP932</dt><dd>Windows の日本語環境で使われてきた Shift_JIS の Microsoft 拡張版。コードページ番号 932。</dd>
+          <dt>BOM</dt><dd>ファイル先頭に置く U+FEFF。UTF-8 では EF BB BF の 3 バイトで、UTF-8 であることを示す任意の目印になる。</dd>
+          <dt>文字化け</dt><dd>正しいバイト列を、書き手と異なる文字コードで解釈したために別の文字が表示される現象。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://support.microsoft.com/en-us/office/opening-csv-utf-8-files-correctly-in-excel-8a935af5-3416-4edd-ba7e-3dfd2bc4a032">Opening CSV UTF-8 files correctly in Excel（Microsoft Support）</a> — BOM 付きならそのまま開け、BOM 無しなら取り込み機能を使うという Excel 側の公式な案内。</li>
+          <li><a href="https://www.unicode.org/faq/utf_bom.html#bom1">FAQ - UTF-8, UTF-16, UTF-32 &amp; BOM（Unicode）</a> — BOM の本来の役割、UTF-8 でシグネチャとして使う意味、<code>#!</code> を壊す副作用までを一次情報で確認できる。</li>
+          <li><a href="https://docs.python.org/3/library/codecs.html#module-encodings.utf_8_sig">encodings.utf_8_sig（Python ドキュメント）</a> — 書き込み時に BOM を付け、読み込み時に BOM を読み飛ばす <code>utf-8-sig</code> の仕様。</li>
+          <li><a href="https://learn.microsoft.com/en-us/windows/win32/intl/code-page-identifiers">Code Page Identifiers（Microsoft Learn）</a> — 932（日本語）や 65001（UTF-8）など、Windows のコードページ番号の一覧。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>

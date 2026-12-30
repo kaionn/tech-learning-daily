@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-29T12:49:33+09:00</updated>
+  <updated>2026-12-30T11:01:00+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>UTF-8 で書き出した CSV なのに、なぜ Excel で開くと「蜷榊燕」のように化けるのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-30.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-30.html</id>
+    <updated>2026-12-30T11:01:00+09:00</updated>
+    <summary>テキストファイルは文字コードを記録しないため、BOM の無い UTF-8 の CSV を Excel は CP932 として読み違える。先頭に BOM（EF BB BF）を付ければ Excel は UTF-8 と判断するが、BOM を想定しない読み手では先頭列名が化ける。</summary>
+  </entry>
   <entry>
     <title>df では 30% しか使っていないのに、なぜ「No space left on device」で書き込めないのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-29.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-12-17.html</id>
     <updated>2026-12-17T10:52:01+09:00</updated>
     <summary>クロージャは値ではなく変数そのものを捕まえるため、ループ変数が 1 個しか無いと全員が最終値を読む。Go 1.22 と JS の let は周回ごとに変数を作り直して防ぐが、Go は go.mod の go 行が 1.22 以上のときだけ。</summary>
-  </entry>
-  <entry>
-    <title>家中の端末が同じ IP を名乗っているのに、なぜ返事は正しい端末に届くのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-16-2.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-12-16-2.html</id>
-    <updated>2026-12-16T18:35:16+09:00</updated>
-    <summary>ルーターは送信元のアドレスとポートを書き換えて変換表に記録し、返事を元の端末へ戻す。表は行きの通信でしか作られず無通信で消えるため、外から繋がらず、AWS NAT ゲートウェイでは 350 秒放置した接続がリセットされる。</summary>
   </entry>
 </feed>

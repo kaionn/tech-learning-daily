@@ -38,8 +38,8 @@
         <span class="row-label">カテゴリ</span>
         <button class="chip on" data-cat="">すべて</button>
         <button class="chip" data-cat="container">Container <span class="chip-count">25</span></button>
+        <button class="chip" data-cat="lang">Lang <span class="chip-count">24</span></button>
         <button class="chip" data-cat="network">Network <span class="chip-count">24</span></button>
-        <button class="chip" data-cat="lang">Lang <span class="chip-count">23</span></button>
         <button class="chip" data-cat="db">DB <span class="chip-count">22</span></button>
         <button class="chip" data-cat="security">Security <span class="chip-count">12</span></button>
         <button class="chip" data-cat="dev">Dev <span class="chip-count">11</span></button>
@@ -63,6 +63,13 @@
 
     <section class="section month" data-month="2026-12">
       <div class="section-title">2026 年 12 月 <span class="count"></span></div>
+      <div class="card" data-cat="lang" data-diff="基礎"
+           data-search="utf-8 で書き出した csv なのに、なぜ excel で開くと「蜷榊燕」のように化けるのか？ テキストファイルは自分の文字コードを記録しないため、bom の無い utf-8 の csv を excel が cp932 として読み、「名前」が「蜷榊燕」になる。bom の仕組みと、付けた時の副作用（先頭列名の化け・#! の破損）まで解説する。" data-terms="文字コード（符号化方式） / UTF-8 / CP932 / BOM / 文字化け">
+        <h3><a href="2026-12-30.html">UTF-8 で書き出した CSV なのに、なぜ Excel で開くと「蜷榊燕」のように化けるのか？</a></h3>
+        <div class="summary">テキストファイルは自分の文字コードを記録しないため、BOM の無い UTF-8 の CSV を Excel が CP932 として読み、「名前」が「蜷榊燕」になる。BOM の仕組みと、付けた時の副作用（先頭列名の化け・#! の破損）まで解説する。</div>
+        <div class="term-hit"></div>
+        <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-30</span></div>
+      </div>
       <div class="card" data-cat="infra" data-diff="基礎"
            data-search="df では 30% しか使っていないのに、なぜ「no space left on device」で書き込めないのか？ ファイルを作るにはデータブロックとは別に inode が 1 つ要り、ext4 はその総数をフォーマット時に固定するため、小さなファイルが溜まると容量が残っていても no space left on device になる。" data-terms="inode / データブロック / ディレクトリエントリ / inode_ratio / ENOSPC">
         <h3><a href="2026-12-29.html">df では 30% しか使っていないのに、なぜ「No space left on device」で書き込めないのか？</a></h3>

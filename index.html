@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tech Learning Daily — df では 30% しか使っていないのに、なぜ「No space left on device」で書き込めないのか？</title>
-  <meta name="description" content="ファイルを作るにはデータ用ブロックとは別に inode が 1 つ要る。ext4 は inode 数をフォーマット時に固定するため、小さなファイルが大量にあると容量が残っていても作成に失敗する。">
+  <title>Tech Learning Daily — UTF-8 で書き出した CSV なのに、なぜ Excel で開くと「蜷榊燕」のように化けるのか？</title>
+  <meta name="description" content="テキストファイルは自分の文字コードを記録しないため、BOM の無い UTF-8 の CSV を Excel が別の文字コードで読み違える。BOM の正体と副作用までを解説する。">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Tech Learning Daily">
-  <meta property="og:title" content="Tech Learning Daily — df では 30% しか使っていないのに、なぜ「No space left on device」で書き込めないのか？">
-  <meta property="og:description" content="ファイルを作るにはデータ用ブロックとは別に inode が 1 つ要る。ext4 は inode 数をフォーマット時に固定するため、小さなファイルが大量にあると容量が残っていても作成に失敗する。">
+  <meta property="og:title" content="Tech Learning Daily — UTF-8 で書き出した CSV なのに、なぜ Excel で開くと「蜷榊燕」のように化けるのか？">
+  <meta property="og:description" content="テキストファイルは自分の文字コードを記録しないため、BOM の無い UTF-8 の CSV を Excel が別の文字コードで読み違える。BOM の正体と副作用までを解説する。">
   <meta property="og:url" content="https://tech-learn.kaion-lab.com/">
   <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -22,131 +22,133 @@
   <div class="container">
     <header>
       <h1>Tech Learning Daily</h1>
-      <div class="date">2026-12-29 (Tue) — 第 165 号</div>
+      <div class="date">2026-12-30 (Wed) — 第 166 号</div>
       <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
     </header>
 
     <article class="article">
       <div class="meta-bar">
-        <span class="tag tag-infra">Infra</span>
+        <span class="tag tag-lang">Lang</span>
         <span class="difficulty">🌿 基礎</span>
         <span class="read-time">⏱ 約 7 分</span>
       </div>
-      <h2 class="article-title">df では 30% しか使っていないのに、なぜ「No space left on device」で書き込めないのか？</h2>
-      <p class="lead">アプリのログに <code>No space left on device</code> が出始めた。慌ててサーバーに入り <code>df -h</code> を叩くと、使用率は 30% で空きは何十 GB もある。<code>rm</code> したログをプロセスが握っている可能性も考えたが、再起動しても直らない。ディスクに空きがあるのに「空きがない」と言われるとき、足りていないのは何なのか。</p>
+      <h2 class="article-title">UTF-8 で書き出した CSV なのに、なぜ Excel で開くと「蜷榊燕」のように化けるのか？</h2>
+      <p class="lead">管理画面に「CSV ダウンロード」を付けた翌日、「ヘッダーが『蜷榊燕』になっている」と問い合わせが来る。VS Code や Mac のテキストエディタで開くと「名前」と正しく読めるのに、Excel でダブルクリックした時だけ化ける。ファイルの中身は同じなのに、なぜ読み手によって結果が変わるのだろうか。</p>
 
       <div class="tldr">
         <div class="box-title">🎯 3 行まとめ</div>
         <ul>
-          <li>ファイルを 1 つ作るには、中身を置くデータブロックとは別に、メタデータを置く inode が 1 つ要る。どちらが尽きても <code>ENOSPC</code>（No space left on device）になる。</li>
-          <li>ext4 は inode の総数を <code>mkfs</code> の時点で決めて固定する。既定では 16 KiB あたり 1 個なので、平均サイズがそれより小さいファイルが大量にあると容量より先に inode が尽きる。</li>
-          <li>確認は <code>df -h</code> ではなく <code>df -i</code>。原因の多くは消されずに溜まる小さなファイル（セッション・キャッシュ・一時ファイル）で、掃除するか、作り直す時に inode 数を増やす。</li>
+          <li>テキストファイルは「どの文字コードで書いたか」を中に記録しないので、読み手はバイト列から推測するしかない。</li>
+          <li>BOM の無い UTF-8 の CSV を Excel が日本語 Windows 由来の CP932 として読むと、「名前」のバイトが「蜷榊燕」に割り当て直される。</li>
+          <li>先頭に BOM（EF BB BF）を付けると Excel は UTF-8 と判断するが、BOM を想定しない読み手では先頭列名が化けるなどの副作用が出る。</li>
         </ul>
       </div>
 
       <section class="body-section">
-        <h3>ファイルは「中身」と「名札」と「台帳の 1 行」でできている</h3>
-        <p>Linux のファイルシステムでは、1 つのファイルが 3 つの部品に分かれて保存されている。中身のバイト列を置く<strong>データブロック</strong>（ext4 の既定では 4 KiB 単位の区画）、ファイルの所有者・権限・サイズ・タイムスタンプ・中身がどのブロックにあるかを記録する <strong>inode</strong>（index node。ファイル 1 つにつき 1 つ割り当てられるメタデータの記録）、そして「この名前は何番の inode か」を記録する<strong>ディレクトリエントリ</strong>である。</p>
-        <p>inode にはファイル名が入っていない。ファイル名はディレクトリ側にあり、inode 番号を指しているだけだ。<code>ls -i</code> で表示される数字がこの inode 番号で、ハードリンクとは同じ inode 番号を指す名前を 2 つ作ることにすぎない。</p>
-        <pre class="diagram">ディレクトリ /var/app/sess
-┌──────────────┬────────┐
-│ 名前         │ inode# │
-├──────────────┼────────┤
-│ sess_a1      │ 1201   │──┐
-│ sess_b7      │ 1202   │─┐│
-└──────────────┴────────┘ ││
-                          ▼▼
-inode テーブル（個数は mkfs 時に固定）
-┌──────┬────────────────────┐
-│ 1201 │ 所有者 権限 サイズ │──▶ ブロック
-│ 1202 │ 所有者 権限 サイズ │──▶ ブロック
-│ 1203 │ （空き）           │
-│  …   │                    │
-└──────┴────────────────────┘</pre>
-        <p>新しいファイルを作るとき、カーネルは空いている inode を 1 つ確保し、ディレクトリにエントリを書き、書き込みが来たらデータブロックを確保する。空のファイルでもデータブロックは使わないが、inode は必ず 1 つ使う。ここに「容量は減らないのに尽きる資源」が生まれる。</p>
+        <h3>ファイルの中身は文字ではなくバイトの列である</h3>
+        <p>ディスク上の CSV に入っているのは文字ではなく、0〜255 の数値（バイト）の並びだけである。文字をバイトに変換する規則を<strong>文字コード</strong>（符号化方式）と呼び、同じ文字でも規則が違えばバイト列も変わる。</p>
+        <p>たとえば「名前」の 2 文字は、<strong>UTF-8</strong>（Unicode の全文字を 1〜4 バイトで表す、現在の Web の標準的な符号化方式）では <code>e5 90 8d e5 89 8d</code> の 6 バイトになる。一方、<strong>CP932</strong>（Windows の日本語環境で長く使われてきた Shift_JIS の Microsoft 拡張版。Microsoft のコードページ番号 932）では <code>96 bc 91 4f</code> の 4 バイトになる。</p>
+        <p>そしてプレーンテキストのファイルには「この 6 バイトは UTF-8 で書いた」という情報を書く欄が無い。画像ファイルが先頭に形式を示すシグネチャを持つのと違い、CSV は区切り文字と改行を並べただけの形式だからである。だから読み手は、何らかの手がかりから文字コードを推測するしかない。</p>
       </section>
 
       <section class="body-section">
-        <h3>ext4 は inode の数をフォーマットした瞬間に決めてしまう</h3>
-        <p>ext4 の inode は、ディスク上の<strong>inode テーブル</strong>という固定長の配列に並んでいる。カーネルのドキュメントは inode テーブルを「<code>struct ext4_inode</code> の線形配列」と説明しており、ブロックグループごとに収める inode の個数がスーパーブロックに記録されている。つまり inode の総数はファイルシステムの形として決まっており、ファイルが増えたからといってその場で増えることはない。</p>
-        <p>その総数を決めるのが <code>mke2fs</code>（<code>mkfs.ext4</code> の実体）の <code>inode_ratio</code> で、「何バイトの容量ごとに inode を 1 つ用意するか」を表す。多くのディストリビューションの <code>/etc/mke2fs.conf</code> は既定で次のように書いている。</p>
-        <pre class="code">[defaults]
-	blocksize = 4096
-	inode_size = 256
-	inode_ratio = 16384</pre>
-        <p>100 GiB のディスクなら 100 GiB ÷ 16 KiB で約 655 万個の inode が作られる。これは「ファイルの平均サイズは 16 KiB くらいだろう」という見積もりでもある。1 KiB のセッションファイルばかりを書き続けると、各ファイルは 4 KiB ブロックを 1 つずつ使うので、655 万個に達した時点でもデータは 25 GiB 程度しか使っていない。<code>df -h</code> が 30% 未満を示したまま、新しいファイルは 1 つも作れなくなる。</p>
-        <p><code>mke2fs</code> の man page は「この比率はファイルシステム作成後に変更できない」と明記している。例外はファイルシステムの拡張で、リサイズすると比率を保つように inode 数も増える。運用中のディスクで inode だけを足す方法は無い、と考えてよい。</p>
+        <h3>「蜷榊燕」は、UTF-8 のバイトを CP932 の表で引き直した結果である</h3>
+        <p>文字化けは、壊れたデータではなく「正しいバイト列を、書き手と違う規則で読んだ結果」である。UTF-8 で書いた「名前」の 6 バイトを CP932 の規則で区切り直すと、<code>e5 90</code> → 「蜷」、<code>8d e5</code> → 「榊」、<code>89 8d</code> → 「燕」と、たまたま実在する漢字に当たってしまう。</p>
+<pre class="diagram">書き手: UTF-8 で「名前」を保存
+┌────────┬────────┐
+│ 名     │ 前     │
+│e5 90 8d│e5 89 8d│
+└────────┴────────┘
+     同じ 6 バイトを CP932 で区切る
+┌─────┬─────┬─────┐
+│e5 90│8d e5│89 8d│
+│ 蜷  │ 榊  │ 燕  │
+└─────┴─────┴─────┘
+カンマ・数字・英字は両方式で同じ値
+  → 日本語だけが化けて見える</pre>
+        <p>化けるのが日本語だけで、カンマや数字、英字のヘッダーは無事なことにも理由がある。UTF-8 も CP932 も、ASCII の範囲（英数字や記号）は同じ 1 バイトの値で表すように作られている。そのため区切り文字のカンマは正しく認識され、表の形は崩れないまま、日本語のセルだけが別の漢字に置き換わる。</p>
+        <p>Excel がなぜ CP932 で読むのか。Microsoft のサポート記事は「BOM 付きで保存された UTF-8 の CSV なら通常どおり開ける」とし、BOM が無い場合はデータタブの「テキストまたは CSV から」で取り込む手順を案内している。つまりダブルクリックで開く経路では、BOM の無い UTF-8 は UTF-8 と判定されず、日本語 Windows では従来の CP932 として扱われることが多い。サーバーが <code>Content-Type: text/csv; charset=utf-8</code> を返していても効かないのは、この情報が HTTP ヘッダーに載っているだけで、ダウンロードしてディスクに保存した時点でファイルから切り離されるからである。</p>
       </section>
 
       <div class="analogy">
         <div class="box-title">🍱 たとえるなら</div>
-        <p>コインロッカーの棚だ。棚の総容量（ディスク容量）とは別に、扉の数（inode 数）が設置時に決まっている。小さな封筒を 1 枚ずつ別の扉に入れていくと、棚の中はスカスカなのに扉が全部埋まり、次の客は荷物を入れられない。扉の数を後から増やすには棚ごと作り直すしかない。</p>
+        <p>数字だけが並んだ暗号文を、送り手と違う暗号表で解読するようなものだ。数字そのものは 1 つも間違っていないのに、引く表が違うので意味の通らない単語が出てくる。BOM は、暗号文の冒頭に貼られた「この表で読め」という付箋にあたる。付箋を知っている受け手は正しい表を選べるが、付箋を知らない受け手は付箋自体を本文の 1 文字目として読んでしまう。</p>
       </div>
 
       <section class="body-section">
-        <h3>同じエラーなのに、df -h では原因が見えない</h3>
-        <p>容量が尽きた場合も inode が尽きた場合も、システムコールが返すエラーは同じ <code>ENOSPC</code> で、メッセージも同じ <code>No space left on device</code> になる。<code>open(2)</code> の man page はこのエラーを「作成しようとしたパスのあるデバイスに新しいファイルを置く余地がない」と説明しており、どちらの資源が足りないのかは区別しない。</p>
-        <p>そのため調べる側が見分けるしかない。<code>df -h</code> はブロックの使用量、<code>df -i</code> は inode の使用量を表示する。エラーが出ているのに <code>df -h</code> に余裕があれば、まず <code>df -i</code> の <code>IUse%</code> が 100% になっていないかを見る。</p>
-        <pre class="code">$ df -i /
-Filesystem      Inodes   IUsed IFree IUse% Mounted on
-/dev/nvme0n1p1 6553600 6553600     0  100% /</pre>
-        <p>inode 切れの症状には特徴がある。既存ファイルへの追記はブロックが空いている限り成功し続け、新規ファイルの作成だけが失敗する。そのため「ログは出続けているのに、デプロイで新しいファイルを置く段階だけ落ちる」「アップロードは失敗するのに DB は動いている」といった、片方だけ壊れた状態になりやすい。</p>
+        <h3>BOM は「これは UTF-8 だ」と知らせる 3 バイトの目印</h3>
+        <p><strong>BOM</strong>（Byte Order Mark）は、Unicode の文字 U+FEFF をファイルの先頭に置いたものである。本来は UTF-16 でバイトの並び順（ビッグエンディアンかリトルエンディアンか）を示すための仕組みだが、UTF-8 には並び順の問題が無い。Unicode の FAQ は、UTF-8 の BOM（<code>EF BB BF</code> の 3 バイト）を「UTF-8 であることを示すシグネチャ」としてのみ使われる、必須ではない目印と位置づけている。</p>
+        <p>Excel 向けの CSV を出力するなら、この 3 バイトを先頭に付ければよい。Python では標準の <code>utf-8-sig</code> コーデックを指定すると、書き込み時に最初の 1 回だけ BOM が付く。</p>
+<pre class="code"># Python: 書き込み時に先頭へ EF BB BF が付く
+with open("users.csv", "w", encoding="utf-8-sig", newline="") as f:
+    f.write("名前,金額\n山田,1000\n")
+
+# Rails: 生成した CSV 文字列の前に BOM を連結して返す
+send_data "﻿" + csv_string,
+          type: "text/csv", filename: "users.csv"</pre>
+        <p>付けない場合は UTF-8 のまま Excel 以外では正しく読め、付けた場合は Excel のダブルクリックでも正しく読める。出力先の主な利用者が Excel なのかプログラムなのかで、どちらを既定にするかを決めることになる。</p>
       </section>
 
       <section class="body-section">
-        <h3>どこで inode が消費されているかを探し、どう直すか</h3>
-        <p>犯人探しには、容量ではなくファイル数で集計するコマンドを使う。GNU coreutils の <code>du</code> は <code>--inodes</code> を付けるとディレクトリごとの inode 数を数えられる。<code>-x</code> で別のファイルシステムに降りないようにしておく。</p>
-        <pre class="code">sudo du -x --inodes / 2&gt;/dev/null | sort -n | tail -n 15</pre>
-        <p>典型的な発生源は、消す仕組みのない小さなファイルの山である。ファイル保存型のセッション、ローカルのキャッシュディレクトリ、送れずに溜まったメールキュー、ビルドや CI が残す一時ファイル、削除されないまま残る古い Docker イメージのレイヤー（<code>/var/lib/docker</code> もホストのファイルシステム上にある）などが挙がる。容量の監視だけでは、この種の増え方には気づけない。</p>
-        <p>直し方は 2 段階に分かれる。当面は不要なファイルを消せば inode は戻る。ただし削除しても、そのファイルを開いたままのプロセスがいる間やハードリンクが残っている間は inode は解放されない。恒久対策は、発生源にローテーションや TTL を入れることと、小さなファイルが大量に出ると分かっているボリュームを作り直す時に <code>mkfs.ext4 -i 4096</code>（4 KiB ごとに 1 つ）や <code>-N</code>（総数の直接指定）で inode を多めに確保することである。</p>
-        <p>ファイルシステムの種類によって事情は変わる。XFS は inode をフォーマット時に固定数だけ並べるのではなく必要に応じて確保し、<code>maxpct</code> で inode に使える容量の割合に上限を設ける（<code>mkfs.xfs</code> の既定は 1 TB 未満で 25%）。コンテナでよく使う tmpfs は <code>nr_inodes</code> マウントオプションで上限を持ち、既定は物理メモリのページ数の半分である。</p>
+        <h3>BOM を付ければ解決、とはならない</h3>
+        <p>BOM を付けた CSV は誰にとっても読みやすくなるように思える。しかし実際は、BOM を知らない読み手にとって先頭の 3 バイトはただのデータである。Python で <code>encoding="utf-8"</code> のまま読むと、先頭列の名前は <code>id</code> ではなく <code>﻿id</code> になり、<code>row["id"]</code> が <code>KeyError</code> になる。画面上では BOM が見えないため、「列名は合っているのに見つからない」という調べにくい不具合になる。</p>
+        <p>Unicode の FAQ も、ファイル先頭に特定の ASCII 文字を期待する形式では BOM が邪魔をすると注意しており、例としてシェルスクリプト先頭の <code>#!</code> を挙げている。BOM 付きで保存したスクリプトは、カーネルが <code>#!</code> を見つけられず期待どおりに起動しない。</p>
+        <p>取り込む側の対策は、「BOM があれば読み飛ばす」読み方を選ぶことである。Python の <code>utf-8-sig</code> は読み込み時に先頭の BOM があれば飛ばし、無ければ普通の UTF-8 として読む。Ruby では <code>File.open(path, "r:bom|utf-8")</code> のようにエンコーディングに <code>bom|</code> を付けると同様に扱える。逆に出力を CP932 に変えて Excel に合わせる方法もあるが、CP932 には絵文字や「𠮷」のような文字が無く、変換の時点でエラーになるか別の文字に置き換わる。</p>
       </section>
 
       <div class="practical">
         <div class="box-title">💼 実務でどう出会うか</div>
-        <p>EC2 や VM のルートボリュームが ext4 のまま何年も動いているサーバーで、PHP や Rails のファイルセッション、画像のサムネイルキャッシュ、<code>node_modules</code> を毎回展開する CI ランナーなどが原因になりやすい。監視を容量の閾値だけで組んでいると、アラートが一度も鳴らないまま障害になる。node_exporter を使っているなら <code>node_filesystem_files_free</code> が inode の空き数なので、容量と並べてアラートを置いておくとよい。</p>
+        <p>最も多いのは管理画面の CSV エクスポートで、開発者は Mac のエディタで確認して問題なしと判断し、Windows の Excel を使う利用者だけが化けを報告してくる。逆向きの事故が CSV インポートで、利用者が Excel で編集して保存した CSV は先頭に BOM が付いていたり CP932 だったりするため、先頭列だけ取り込めない・日本語が化けるといった不具合になる。エクスポートは「誰が何で開くか」で BOM の有無を決め、インポートは <code>utf-8-sig</code> や <code>bom|utf-8</code> で BOM の有無の両方に耐える作りにしておくと、問い合わせの大半を防げる。</p>
       </div>
 
       <div class="hands-on">
         <div class="box-title">⌨️ 手を動かす（5 分）</div>
-        <p>inode を 100 個に制限した tmpfs をコンテナ内に作り、空のファイルを作り続けて、容量 0% のまま作成が失敗するのを確かめる。</p>
-        <pre class="code">docker run --rm --tmpfs /t:size=10m,nr_inodes=100 alpine sh -c '
-cd /t
-i=0; while touch f$i 2&gt;/dev/null; do i=$((i+1)); done
-echo "created $i files"
-touch extra
-df -h /t; df -i /t
-dd if=/dev/zero of=f0 bs=1M count=3 &amp;&amp; ls -l f0'</pre>
-        <p>99 個（ルートディレクトリ自身が 1 個使う）でファイル作成が止まり、<code>touch extra</code> が <code>No space left on device</code> で失敗する。そのとき <code>df -h</code> の Use% は 0%、<code>df -i</code> は 100% を示す。最後の <code>dd</code> は既存ファイル <code>f0</code> に 3 MB を書き込めることを示しており、新しい inode を要求しない書き込みは通ることが分かる。</p>
+        <p>同じバイト列を UTF-8 と CP932 で読み比べ、さらに BOM が列名にどう紛れ込むかを Mac 標準の Python で確かめる。</p>
+<pre class="code">python3 -c '
+b = "名前,金額\n".encode("utf-8")
+print(b.hex(" "))
+print(b.decode("cp932", errors="replace"))
+print("名前".encode("cp932").hex(" "))
+'
+
+printf "\xef\xbb\xbfid,name\n1,alice\n" > /tmp/bom.csv
+xxd /tmp/bom.csv | head -1
+python3 -c '
+import csv
+for enc in ["utf-8", "utf-8-sig"]:
+    with open("/tmp/bom.csv", encoding=enc) as f:
+        print(enc, csv.DictReader(f).fieldnames)
+'</pre>
+        <p>1 つ目では UTF-8 の <code>e5 90 8d e5 89 8d</code> が CP932 として読まれて「蜷榊燕」と表示され、カンマは化けずに残る。2 つ目では <code>xxd</code> の先頭に <code>efbb bf</code> が見え、<code>utf-8</code> で読むと列名が <code>'﻿id'</code>、<code>utf-8-sig</code> で読むと <code>'id'</code> になる違いが観察できる。</p>
       </div>
 
       <div class="misconceptions">
         <div class="box-title">🙅 よくある誤解</div>
         <ul>
-          <li><span class="wrong">No space left on device は容量が満杯という意味だ</span> — 同じエラーは inode が尽きた時にも返る。<code>df -h</code> に余裕があるなら <code>df -i</code> を見る。</li>
-          <li><span class="wrong">ファイルを消せば必ず inode はすぐ空く</span> — inode が解放されるのはリンク数が 0 になり、かつどのプロセスも開いていない時だけだ。ハードリンクや開きっぱなしのファイルがあると減らない。</li>
-          <li><span class="wrong">inode が足りなければ tune2fs で後から増やせる</span> — ext4 の inode 比率は作成後に変えられない。増やせるのはファイルシステムを拡張した時か、作り直した時だけである。</li>
+          <li><span class="wrong">文字化けしたデータは壊れている</span> — バイト列は 1 つも変わっておらず、読む側の文字コードの選択が違うだけである。正しい文字コードで読み直せば元に戻る（ただし化けた状態で上書き保存すると、その時点で本当に失われうる）。</li>
+          <li><span class="wrong">レスポンスに charset=utf-8 を付ければ Excel でも化けない</span> — charset は HTTP ヘッダーの情報で、ダウンロードしたファイルには残らない。Excel がファイルを開く時に手がかりにできるのはファイル内のバイト、つまり BOM である。</li>
+          <li><span class="wrong">BOM は付けておけば害が無い</span> — BOM を想定しない読み手では先頭 3 バイトがデータとして扱われ、先頭列名の不一致や <code>#!</code> の認識失敗を起こす。読み手に合わせて付け外しを選ぶものである。</li>
         </ul>
       </div>
 
       <div class="glossary">
         <div class="box-title">📖 用語ミニ辞典</div>
         <dl>
-          <dt>inode</dt><dd>ファイル 1 つにつき 1 つ割り当てられる、所有者・権限・サイズ・データの位置などのメタデータ記録。ファイル名は含まない。</dd>
-          <dt>データブロック</dt><dd>ファイルの中身を置くディスク上の固定長の区画。ext4 の既定は 4 KiB。</dd>
-          <dt>ディレクトリエントリ</dt><dd>ファイル名と inode 番号の対応を記録したディレクトリ内の 1 行。</dd>
-          <dt>inode_ratio</dt><dd>mke2fs が何バイトごとに inode を 1 つ用意するかを決める値。作成後は変更できない。</dd>
-          <dt>ENOSPC</dt><dd>No space left on device の errno。ブロック切れと inode 切れを区別しない。</dd>
+          <dt>文字コード（符号化方式）</dt><dd>文字とバイト列を相互に変換する規則。同じ文字でも方式が違えばバイト列が変わる。</dd>
+          <dt>UTF-8</dt><dd>Unicode の全文字を 1〜4 バイトで表す符号化方式。ASCII の範囲は 1 バイトで ASCII と同じ値になる。</dd>
+          <dt>CP932</dt><dd>Windows の日本語環境で使われてきた Shift_JIS の Microsoft 拡張版。コードページ番号 932。</dd>
+          <dt>BOM</dt><dd>ファイル先頭に置く U+FEFF。UTF-8 では EF BB BF の 3 バイトで、UTF-8 であることを示す任意の目印になる。</dd>
+          <dt>文字化け</dt><dd>正しいバイト列を、書き手と異なる文字コードで解釈したために別の文字が表示される現象。</dd>
         </dl>
       </div>
 
       <div class="further-reading">
         <div class="box-title">🔗 もっと深く</div>
         <ul>
-          <li><a href="https://www.kernel.org/doc/html/latest/filesystems/ext4/inodes.html">ext4 Data Structures: Index Nodes (kernel.org)</a> — inode テーブルの配置と inode に何が入っているかを一次資料で確認できる。</li>
-          <li><a href="https://man7.org/linux/man-pages/man8/mke2fs.8.html">mke2fs(8) man page</a> — <code>-i</code> / <code>-N</code> / <code>-m</code> の意味と、比率が後から変えられないことの記述がある。</li>
-          <li><a href="https://man7.org/linux/man-pages/man5/mke2fs.conf.5.html">mke2fs.conf(5) man page</a> — <code>inode_ratio</code> を用途別（small / news / largefile など）に切り替える設定ファイルの書き方。</li>
-          <li><a href="https://www.kernel.org/doc/html/latest/filesystems/tmpfs.html">Tmpfs (kernel.org)</a> — tmpfs の <code>nr_inodes</code> の既定値と、inode 領域が拡張属性にも使われる点の説明。</li>
+          <li><a href="https://support.microsoft.com/en-us/office/opening-csv-utf-8-files-correctly-in-excel-8a935af5-3416-4edd-ba7e-3dfd2bc4a032">Opening CSV UTF-8 files correctly in Excel（Microsoft Support）</a> — BOM 付きならそのまま開け、BOM 無しなら取り込み機能を使うという Excel 側の公式な案内。</li>
+          <li><a href="https://www.unicode.org/faq/utf_bom.html#bom1">FAQ - UTF-8, UTF-16, UTF-32 &amp; BOM（Unicode）</a> — BOM の本来の役割、UTF-8 でシグネチャとして使う意味、<code>#!</code> を壊す副作用までを一次情報で確認できる。</li>
+          <li><a href="https://docs.python.org/3/library/codecs.html#module-encodings.utf_8_sig">encodings.utf_8_sig（Python ドキュメント）</a> — 書き込み時に BOM を付け、読み込み時に BOM を読み飛ばす <code>utf-8-sig</code> の仕様。</li>
+          <li><a href="https://learn.microsoft.com/en-us/windows/win32/intl/code-page-identifiers">Code Page Identifiers（Microsoft Learn）</a> — 932（日本語）や 65001（UTF-8）など、Windows のコードページ番号の一覧。</li>
         </ul>
       </div>
     </article>
@@ -154,6 +156,11 @@ dd if=/dev/zero of=f0 bs=1M count=3 &amp;&amp; ls -l f0'</pre>
     <!-- recent:start -->
     <section class="section recent-articles">
       <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-12-29.html">df では 30% しか使っていないのに、なぜ「No space left on device」で書き込めないのか？</a></h3>
+        <div class="summary">ファイルを作るにはデータブロックとは別に inode が 1 つ要り、ext4 はその総数をフォーマット時に固定するため、小さなファイルが溜まると容量が残っていても No space left on device になる。</div>
+        <div class="meta"><span class="tag tag-infra">Infra</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-29</span></div>
+      </div>
       <div class="card">
         <h3><a href="archive/2026-12-28.html">timeout: 5000 と書いたのに、なぜ SQLite は待たずに「database is locked」を返すのか？</a></h3>
         <div class="summary">SQLite の書き手はファイル全体で同時に 1 人。busy_timeout は空きを待つ設定だが、読み取りから書き込みへ昇格する DEFERRED トランザクションは待っても無駄なため timeout を無視して即失敗する。</div>
@@ -168,11 +175,6 @@ dd if=/dev/zero of=f0 bs=1M count=3 &amp;&amp; ls -l f0'</pre>
         <h3><a href="archive/2026-12-26.html">NAT が接続を忘れたらすぐエラーになるはずが、なぜ DB クエリは 15 分も固まるのか？（NAT アイドルタイムアウト続編）</a></h3>
         <div class="summary">RST を返さず黙ってパケットを捨てる中間装置の先では、TCP が約 15 分再送を続けてクエリが固まる。statement_timeout が効かない理由と、keepalive・tcp_user_timeout での上限の付け方を解説。</div>
         <div class="meta"><span class="tag tag-network">Network</span><span>🌿 基礎</span><span>⏱ 約 8 分</span><span>2026-12-26</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-12-25.html">Secret に入れたはずなのに、なぜパスワードは base64 -d の一発で読めてしまうのか？</a></h3>
-        <div class="summary">Secret の base64 は暗号ではなく、etcd にも既定で平文で保存される。encryption at rest が守る範囲と、RBAC の list 権限・Pod 作成権限という本当の読み取り経路を解説する。</div>
-        <div class="meta"><span class="tag tag-container">Container</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-25</span></div>
       </div>
       <div class="recent-more"><a href="archive/">アーカイブですべて見る →</a></div>
     </section>
