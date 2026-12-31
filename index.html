@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tech Learning Daily — UTF-8 で書き出した CSV なのに、なぜ Excel で開くと「蜷榊燕」のように化けるのか？</title>
-  <meta name="description" content="テキストファイルは自分の文字コードを記録しないため、BOM の無い UTF-8 の CSV を Excel が別の文字コードで読み違える。BOM の正体と副作用までを解説する。">
+  <title>Tech Learning Daily — YYYY-MM-dd と書いただけなのに、なぜ年末の数日だけ日付が 1 年先になるのか？</title>
+  <meta name="description" content="日付書式の YYYY は暦の年ではなく「週基準年」を表す。週の切り方はロケールで決まり、ja_JP では 2026-12-27〜31 が 2027 年扱いになるため、年末の数日だけ年がずれる。">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Tech Learning Daily">
-  <meta property="og:title" content="Tech Learning Daily — UTF-8 で書き出した CSV なのに、なぜ Excel で開くと「蜷榊燕」のように化けるのか？">
-  <meta property="og:description" content="テキストファイルは自分の文字コードを記録しないため、BOM の無い UTF-8 の CSV を Excel が別の文字コードで読み違える。BOM の正体と副作用までを解説する。">
+  <meta property="og:title" content="Tech Learning Daily — YYYY-MM-dd と書いただけなのに、なぜ年末の数日だけ日付が 1 年先になるのか？">
+  <meta property="og:description" content="日付書式の YYYY は暦の年ではなく「週基準年」を表す。週の切り方はロケールで決まり、ja_JP では 2026-12-27〜31 が 2027 年扱いになるため、年末の数日だけ年がずれる。">
   <meta property="og:url" content="https://tech-learn.kaion-lab.com/">
   <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -22,7 +22,7 @@
   <div class="container">
     <header>
       <h1>Tech Learning Daily</h1>
-      <div class="date">2026-12-30 (Wed) — 第 166 号</div>
+      <div class="date">2026-12-31 (Thu) — 第 167 号</div>
       <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
     </header>
 
@@ -32,123 +32,103 @@
         <span class="difficulty">🌿 基礎</span>
         <span class="read-time">⏱ 約 7 分</span>
       </div>
-      <h2 class="article-title">UTF-8 で書き出した CSV なのに、なぜ Excel で開くと「蜷榊燕」のように化けるのか？</h2>
-      <p class="lead">管理画面に「CSV ダウンロード」を付けた翌日、「ヘッダーが『蜷榊燕』になっている」と問い合わせが来る。VS Code や Mac のテキストエディタで開くと「名前」と正しく読めるのに、Excel でダブルクリックした時だけ化ける。ファイルの中身は同じなのに、なぜ読み手によって結果が変わるのだろうか。</p>
+      <h2 class="article-title">YYYY-MM-dd と書いただけなのに、なぜ年末の数日だけ日付が 1 年先になるのか？</h2>
+      <p class="lead">大晦日の今日、Java や Kotlin のコードで <code>"YYYY-MM-dd"</code> と書いた日付を出力すると、ja_JP ロケールでは「2027-12-31」が出てくる。1 年後の日付である。このコードは 1 年のうち 360 日ほどは正しい日付を返し、テストも通り、レビューも通る。なぜ年末の数日だけ、年が勝手に進むのだろうか。</p>
 
       <div class="tldr">
         <div class="box-title">🎯 3 行まとめ</div>
         <ul>
-          <li>テキストファイルは「どの文字コードで書いたか」を中に記録しないので、読み手はバイト列から推測するしかない。</li>
-          <li>BOM の無い UTF-8 の CSV を Excel が日本語 Windows 由来の CP932 として読むと、「名前」のバイトが「蜷榊燕」に割り当て直される。</li>
-          <li>先頭に BOM（EF BB BF）を付けると Excel は UTF-8 と判断するが、BOM を想定しない読み手では先頭列名が化けるなどの副作用が出る。</li>
+          <li>日付書式の大文字 <code>Y</code> は暦の年ではなく、週の区切りで年が切り替わる「週基準年」を表す。暦の年は小文字の <code>y</code> である。</li>
+          <li>週が何曜日に始まり、何日あれば新年の第 1 週と数えるかはロケールで決まり、ja_JP（日曜始まり・最低 1 日）では 2026-12-27〜31 が 2027 年の第 1 週に入る。</li>
+          <li>ISO 方式のロケールでは逆に年始の数日が前年扱いになるため、年末年始のテストと静的解析で検出するのが現実的な対策になる。</li>
         </ul>
       </div>
 
       <section class="body-section">
-        <h3>ファイルの中身は文字ではなくバイトの列である</h3>
-        <p>ディスク上の CSV に入っているのは文字ではなく、0〜255 の数値（バイト）の並びだけである。文字をバイトに変換する規則を<strong>文字コード</strong>（符号化方式）と呼び、同じ文字でも規則が違えばバイト列も変わる。</p>
-        <p>たとえば「名前」の 2 文字は、<strong>UTF-8</strong>（Unicode の全文字を 1〜4 バイトで表す、現在の Web の標準的な符号化方式）では <code>e5 90 8d e5 89 8d</code> の 6 バイトになる。一方、<strong>CP932</strong>（Windows の日本語環境で長く使われてきた Shift_JIS の Microsoft 拡張版。Microsoft のコードページ番号 932）では <code>96 bc 91 4f</code> の 4 バイトになる。</p>
-        <p>そしてプレーンテキストのファイルには「この 6 バイトは UTF-8 で書いた」という情報を書く欄が無い。画像ファイルが先頭に形式を示すシグネチャを持つのと違い、CSV は区切り文字と改行を並べただけの形式だからである。だから読み手は、何らかの手がかりから文字コードを推測するしかない。</p>
+        <h3>年には「暦の年」と「週で数える年」の 2 種類がある</h3>
+        <p>日付書式のパターン文字は、Unicode の日付書式規約（UTS #35）を下敷きにしている。Java の <code>DateTimeFormatter</code>、Android、iOS の <code>DateFormatter</code>、JS の date-fns などがこの体系を採用しており、大文字と小文字で意味が違う。<code>y</code> は 1 月 1 日に切り替わる<strong>暦の年</strong>、<code>Y</code> は<strong>週基準年</strong>（week-based year。年の切り替わりを週の境目に合わせた年の数え方）である。</p>
+        <p>週基準年は、「第 N 週」で集計する業務のためにある。週番号は年をまたぐ週を半分に割れない。12 月 30 日から 1 月 5 日までの週を「2026 年の第 53 週」と「2027 年の第 1 週」に分けると、週次レポートの 1 行が 2 つに割れてしまう。そこで 1 つの週は丸ごとどちらかの年に属させ、その帰属先の年を週基準年と呼ぶ。だから年末か年始の数日は、暦の年と週基準年が食い違う。</p>
+        <p>UTS #35 は、週番号 <code>w</code> と年を組み合わせるパターンでは <code>y</code> ではなく <code>Y</code> を使うよう注記している。<code>Y</code> は <code>w</code> と組んで「2027 年第 1 週」と書くための記号で、<code>MM-dd</code> と組むための記号ではない。</p>
       </section>
 
       <section class="body-section">
-        <h3>「蜷榊燕」は、UTF-8 のバイトを CP932 の表で引き直した結果である</h3>
-        <p>文字化けは、壊れたデータではなく「正しいバイト列を、書き手と違う規則で読んだ結果」である。UTF-8 で書いた「名前」の 6 バイトを CP932 の規則で区切り直すと、<code>e5 90</code> → 「蜷」、<code>8d e5</code> → 「榊」、<code>89 8d</code> → 「燕」と、たまたま実在する漢字に当たってしまう。</p>
-<pre class="diagram">書き手: UTF-8 で「名前」を保存
-┌────────┬────────┐
-│ 名     │ 前     │
-│e5 90 8d│e5 89 8d│
-└────────┴────────┘
-     同じ 6 バイトを CP932 で区切る
-┌─────┬─────┬─────┐
-│e5 90│8d e5│89 8d│
-│ 蜷  │ 榊  │ 燕  │
-└─────┴─────┴─────┘
-カンマ・数字・英字は両方式で同じ値
-  → 日本語だけが化けて見える</pre>
-        <p>化けるのが日本語だけで、カンマや数字、英字のヘッダーは無事なことにも理由がある。UTF-8 も CP932 も、ASCII の範囲（英数字や記号）は同じ 1 バイトの値で表すように作られている。そのため区切り文字のカンマは正しく認識され、表の形は崩れないまま、日本語のセルだけが別の漢字に置き換わる。</p>
-        <p>Excel がなぜ CP932 で読むのか。Microsoft のサポート記事は「BOM 付きで保存された UTF-8 の CSV なら通常どおり開ける」とし、BOM が無い場合はデータタブの「テキストまたは CSV から」で取り込む手順を案内している。つまりダブルクリックで開く経路では、BOM の無い UTF-8 は UTF-8 と判定されず、日本語 Windows では従来の CP932 として扱われることが多い。サーバーが <code>Content-Type: text/csv; charset=utf-8</code> を返していても効かないのは、この情報が HTTP ヘッダーに載っているだけで、ダウンロードしてディスクに保存した時点でファイルから切り離されるからである。</p>
+        <h3>週の切り方はロケールが決める</h3>
+        <p>どの週が新年の第 1 週になるかは、2 つの値で決まる。週の<strong>始まりの曜日</strong>と、<strong>最低日数</strong>（新年の日付が何日以上入っていれば、その週を新年の第 1 週と数えるか）である。Java ではこの組を <code>WeekFields</code> と呼び、ISO 8601 の定義は「月曜始まり・最低 4 日」、Java のドキュメントは米国の慣習を「日曜始まり・最低 1 日」と説明している。</p>
+        <p>手元の Java 25 で確かめると、ja_JP と en_US はどちらも <code>WeekFields[SUNDAY,1]</code>、fr_FR と en_GB は <code>WeekFields[MONDAY,4]</code> だった。最低 1 日ということは、1 月 1 日を含む週がそのまま新年の第 1 週になる。2027 年 1 月 1 日は金曜日なので、その週の日曜日である 2026-12-27 から 31 日までの 5 日間が、週基準年では 2027 年になる。</p>
+<pre class="diagram">       Sun Mon Tue Wed Thu│Fri Sat
+date    27  28  29  30  31│  1   2
+──────────────────────────┼────────
+y       2026              │2027
+──────────────────────────┴────────
+Y ja_JP ◀──── 2027 (week 1) ─────▶
+Y ISO   ◀──── 2026 (week 52-53) ──▶</pre>
+        <p>年が 1 年先になるのは日本と米国の利用者だけかというと、そうではない。ISO 方式（月曜始まり・最低 4 日）では 2027 年の第 1 週は 1 月 4 日の月曜から始まるので、2027-01-01〜03 の 3 日間が週基準年 2026 に属する。en_GB のサーバーでは年末ではなく年始に、日付が 1 年前に戻る。同じバグでも、ずれる向きと日はロケールと曜日の並びで毎年変わる。</p>
       </section>
 
       <div class="analogy">
         <div class="box-title">🍱 たとえるなら</div>
-        <p>数字だけが並んだ暗号文を、送り手と違う暗号表で解読するようなものだ。数字そのものは 1 つも間違っていないのに、引く表が違うので意味の通らない単語が出てくる。BOM は、暗号文の冒頭に貼られた「この表で読め」という付箋にあたる。付箋を知っている受け手は正しい表を選べるが、付箋を知らない受け手は付箋自体を本文の 1 文字目として読んでしまう。</p>
+        <p>学校の「年度」と暦の年の違いに近い。2027 年 2 月の出来事は「2026 年度」に属し、どちらの数字で書くかによって同じ日付の年が変わる。<code>YYYY</code> は暦の年の欄に年度の数字を書いてしまう間違いにあたる。年度との違いは、週基準年の境目が 4 月 1 日のような固定日ではなく「その年の曜日の並び」と「国ごとの週の数え方」で毎年動き、ずれる期間が数日しかないので気づきにくいことだ。</p>
       </div>
 
       <section class="body-section">
-        <h3>BOM は「これは UTF-8 だ」と知らせる 3 バイトの目印</h3>
-        <p><strong>BOM</strong>（Byte Order Mark）は、Unicode の文字 U+FEFF をファイルの先頭に置いたものである。本来は UTF-16 でバイトの並び順（ビッグエンディアンかリトルエンディアンか）を示すための仕組みだが、UTF-8 には並び順の問題が無い。Unicode の FAQ は、UTF-8 の BOM（<code>EF BB BF</code> の 3 バイト）を「UTF-8 であることを示すシグネチャ」としてのみ使われる、必須ではない目印と位置づけている。</p>
-        <p>Excel 向けの CSV を出力するなら、この 3 バイトを先頭に付ければよい。Python では標準の <code>utf-8-sig</code> コーデックを指定すると、書き込み時に最初の 1 回だけ BOM が付く。</p>
-<pre class="code"># Python: 書き込み時に先頭へ EF BB BF が付く
-with open("users.csv", "w", encoding="utf-8-sig", newline="") as f:
-    f.write("名前,金額\n山田,1000\n")
+        <h3>なぜテストをすり抜けるのか、どう防ぐのか</h3>
+        <p>この誤りが本番まで残るのは、ずれる日が年に 0〜数日しかないからである。テストの固定日付は 6 月 15 日のような年央の日であることが多く、その日は <code>y</code> と <code>Y</code> が同じ値を返す。さらに結果はロケールと曜日の並びに依存するため、開発者の PC と本番コンテナでずれる日が違うこともある。Error Prone（Google の Java 向け静的解析ツール）は <code>w</code> を伴わない <code>YYYY</code> を <code>MisusedWeekYear</code> としてエラー扱いにしており、その解説は 2014 年末の Twitter の障害をこの誤りの例として挙げている。</p>
+        <p>修正自体は 1 文字で済む。ただし言語によって同じ文字列の意味が違う点に注意が要る。</p>
+<pre class="code">// Java / Kotlin: 暦の年は小文字 y
+DateTimeFormatter.ofPattern("yyyy-MM-dd")   // ○
+DateTimeFormatter.ofPattern("YYYY-MM-dd")   // × 週基準年
 
-# Rails: 生成した CSV 文字列の前に BOM を連結して返す
-send_data "﻿" + csv_string,
-          type: "text/csv", filename: "users.csv"</pre>
-        <p>付けない場合は UTF-8 のまま Excel 以外では正しく読め、付けた場合は Excel のダブルクリックでも正しく読める。出力先の主な利用者が Excel なのかプログラムなのかで、どちらを既定にするかを決めることになる。</p>
-      </section>
-
-      <section class="body-section">
-        <h3>BOM を付ければ解決、とはならない</h3>
-        <p>BOM を付けた CSV は誰にとっても読みやすくなるように思える。しかし実際は、BOM を知らない読み手にとって先頭の 3 バイトはただのデータである。Python で <code>encoding="utf-8"</code> のまま読むと、先頭列の名前は <code>id</code> ではなく <code>﻿id</code> になり、<code>row["id"]</code> が <code>KeyError</code> になる。画面上では BOM が見えないため、「列名は合っているのに見つからない」という調べにくい不具合になる。</p>
-        <p>Unicode の FAQ も、ファイル先頭に特定の ASCII 文字を期待する形式では BOM が邪魔をすると注意しており、例としてシェルスクリプト先頭の <code>#!</code> を挙げている。BOM 付きで保存したスクリプトは、カーネルが <code>#!</code> を見つけられず期待どおりに起動しない。</p>
-        <p>取り込む側の対策は、「BOM があれば読み飛ばす」読み方を選ぶことである。Python の <code>utf-8-sig</code> は読み込み時に先頭の BOM があれば飛ばし、無ければ普通の UTF-8 として読む。Ruby では <code>File.open(path, "r:bom|utf-8")</code> のようにエンコーディングに <code>bom|</code> を付けると同様に扱える。逆に出力を CP932 に変えて Excel に合わせる方法もあるが、CP932 には絵文字や「𠮷」のような文字が無く、変換の時点でエラーになるか別の文字に置き換わる。</p>
+// date-fns (v2 以降): YYYY はオプション無しだと例外
+format(d, "YYYY-MM-dd")  // RangeError: Use `yyyy` instead of `YYYY`
+format(d, "yyyy-MM-dd")  // ○</pre>
+        <p>date-fns は既定で <code>YYYY</code> を拒否し、<code>useAdditionalWeekYearTokens: true</code> を渡した場合だけ週基準年として出力する（手元の v4.4.0 で確認）。一方 Moment.js では <code>YYYY</code> が暦の年で、週基準年は <code>gggg</code>（ロケール）と <code>GGGG</code>（ISO）である。Moment から移行する際に書式文字列をそのまま持ち込むと、date-fns では例外、Java では週基準年になる。Ruby・Python の <code>strftime</code> では <code>%Y</code> が暦の年、<code>%G</code> が ISO 週基準年で、こちらは取り違えにくい記号になっている。</p>
       </section>
 
       <div class="practical">
         <div class="box-title">💼 実務でどう出会うか</div>
-        <p>最も多いのは管理画面の CSV エクスポートで、開発者は Mac のエディタで確認して問題なしと判断し、Windows の Excel を使う利用者だけが化けを報告してくる。逆向きの事故が CSV インポートで、利用者が Excel で編集して保存した CSV は先頭に BOM が付いていたり CP932 だったりするため、先頭列だけ取り込めない・日本語が化けるといった不具合になる。エクスポートは「誰が何で開くか」で BOM の有無を決め、インポートは <code>utf-8-sig</code> や <code>bom|utf-8</code> で BOM の有無の両方に耐える作りにしておくと、問い合わせの大半を防げる。</p>
+        <p>典型は Android・iOS アプリや Java/Kotlin のバックエンドで、帳票のファイル名、API に送る日付文字列、ログのタイムスタンプを <code>YYYY</code> で組み立てているケースである。年末の数日だけ「1 年後の日付」が DB に入り、有効期限やトークンの日時比較が狂う。日付を文字列でやり取りする箇所を grep で <code>YYYY</code> 検索し、<code>w</code> と組まれていないものを <code>yyyy</code> に直すのが最初の一手になる。テストには 12 月 29〜31 日と 1 月 1〜3 日を固定日付として加え、ロケールを明示して実行すると再発を防ぎやすい。</p>
       </div>
 
       <div class="hands-on">
         <div class="box-title">⌨️ 手を動かす（5 分）</div>
-        <p>同じバイト列を UTF-8 と CP932 で読み比べ、さらに BOM が列名にどう紛れ込むかを Mac 標準の Python で確かめる。</p>
+        <p>暦の年と ISO 週基準年が食い違う日を、Mac の Python と <code>date</code> で確かめる。<code>%G</code> が ISO 週基準年、<code>%V</code> が ISO 週番号である。</p>
 <pre class="code">python3 -c '
-b = "名前,金額\n".encode("utf-8")
-print(b.hex(" "))
-print(b.decode("cp932", errors="replace"))
-print("名前".encode("cp932").hex(" "))
+import datetime as dt
+for s in ["2024-12-30", "2026-12-31", "2027-01-01", "2027-01-04"]:
+    d = dt.date.fromisoformat(s)
+    print(s, d.strftime("%a  y=%Y  G=%G-W%V"))
 '
-
-printf "\xef\xbb\xbfid,name\n1,alice\n" > /tmp/bom.csv
-xxd /tmp/bom.csv | head -1
-python3 -c '
-import csv
-for enc in ["utf-8", "utf-8-sig"]:
-    with open("/tmp/bom.csv", encoding=enc) as f:
-        print(enc, csv.DictReader(f).fieldnames)
-'</pre>
-        <p>1 つ目では UTF-8 の <code>e5 90 8d e5 89 8d</code> が CP932 として読まれて「蜷榊燕」と表示され、カンマは化けずに残る。2 つ目では <code>xxd</code> の先頭に <code>efbb bf</code> が見え、<code>utf-8</code> で読むと列名が <code>'﻿id'</code>、<code>utf-8-sig</code> で読むと <code>'id'</code> になる違いが観察できる。</p>
+date -j -f "%Y-%m-%d" "2024-12-30" "+%Y %G-W%V"</pre>
+        <p>2024-12-30 は <code>G=2025-W01</code>（年末に 1 年先）、2027-01-01 は <code>G=2026-W53</code>（年始に 1 年前）になるはずだ。Java が入っていれば、<code>jshell</code> で <code>LocalDate.of(2026, 12, 31).format(DateTimeFormatter.ofPattern("YYYY-MM-dd", Locale.JAPAN))</code> を評価すると <code>"2027-12-31"</code>、<code>Locale.UK</code> に替えると <code>"2026-12-31"</code> が返り、ロケールで結果が変わることも観察できる。</p>
       </div>
 
       <div class="misconceptions">
         <div class="box-title">🙅 よくある誤解</div>
         <ul>
-          <li><span class="wrong">文字化けしたデータは壊れている</span> — バイト列は 1 つも変わっておらず、読む側の文字コードの選択が違うだけである。正しい文字コードで読み直せば元に戻る（ただし化けた状態で上書き保存すると、その時点で本当に失われうる）。</li>
-          <li><span class="wrong">レスポンスに charset=utf-8 を付ければ Excel でも化けない</span> — charset は HTTP ヘッダーの情報で、ダウンロードしたファイルには残らない。Excel がファイルを開く時に手がかりにできるのはファイル内のバイト、つまり BOM である。</li>
-          <li><span class="wrong">BOM は付けておけば害が無い</span> — BOM を想定しない読み手では先頭 3 バイトがデータとして扱われ、先頭列名の不一致や <code>#!</code> の認識失敗を起こす。読み手に合わせて付け外しを選ぶものである。</li>
+          <li><span class="wrong"><code>YYYY</code> と <code>yyyy</code> は書き方の好みの違い</span> — UTS #35 系の書式では別のフィールドで、大文字は週基準年を指す。<code>DD</code>（年内通算日）と <code>dd</code>（月内の日）も同様に別物である。</li>
+          <li><span class="wrong">週基準年は ISO 8601 の 1 種類だけ</span> — <code>Y</code> の計算は書式のロケールの <code>WeekFields</code> に従うので、ja_JP と en_GB では同じ日付でも結果が違う。ISO 週を明示したいなら Java では <code>IsoFields.WEEK_BASED_YEAR</code> を使う。</li>
+          <li><span class="wrong">年が変わる 1 月 1 日だけ気をつければよい</span> — ずれるのは 1 月 1 日と同じ週に入る年末または年始の日で、1 月 1 日自体は正しく出ることもある。</li>
         </ul>
       </div>
 
       <div class="glossary">
         <div class="box-title">📖 用語ミニ辞典</div>
         <dl>
-          <dt>文字コード（符号化方式）</dt><dd>文字とバイト列を相互に変換する規則。同じ文字でも方式が違えばバイト列が変わる。</dd>
-          <dt>UTF-8</dt><dd>Unicode の全文字を 1〜4 バイトで表す符号化方式。ASCII の範囲は 1 バイトで ASCII と同じ値になる。</dd>
-          <dt>CP932</dt><dd>Windows の日本語環境で使われてきた Shift_JIS の Microsoft 拡張版。コードページ番号 932。</dd>
-          <dt>BOM</dt><dd>ファイル先頭に置く U+FEFF。UTF-8 では EF BB BF の 3 バイトで、UTF-8 であることを示す任意の目印になる。</dd>
-          <dt>文字化け</dt><dd>正しいバイト列を、書き手と異なる文字コードで解釈したために別の文字が表示される現象。</dd>
+          <dt>週基準年（week-based year）</dt><dd>年の切り替わりを週の境目に合わせた年。書式記号は <code>Y</code>。</dd>
+          <dt>暦の年</dt><dd>1 月 1 日に切り替わる通常の年。書式記号は <code>y</code>（strftime では <code>%Y</code>）。</dd>
+          <dt>ISO 週番号</dt><dd>ISO 8601 の週の数え方。月曜始まりで、新年の日を 4 日以上含む週が第 1 週。</dd>
+          <dt>WeekFields</dt><dd>Java で「週の始まりの曜日」と「第 1 週の最低日数」の組を表すクラス。ロケールごとに値が違う。</dd>
+          <dt>UTS #35</dt><dd>Unicode のロケールデータ規約。日付書式のパターン文字の意味を定めている。</dd>
         </dl>
       </div>
 
       <div class="further-reading">
         <div class="box-title">🔗 もっと深く</div>
         <ul>
-          <li><a href="https://support.microsoft.com/en-us/office/opening-csv-utf-8-files-correctly-in-excel-8a935af5-3416-4edd-ba7e-3dfd2bc4a032">Opening CSV UTF-8 files correctly in Excel（Microsoft Support）</a> — BOM 付きならそのまま開け、BOM 無しなら取り込み機能を使うという Excel 側の公式な案内。</li>
-          <li><a href="https://www.unicode.org/faq/utf_bom.html#bom1">FAQ - UTF-8, UTF-16, UTF-32 &amp; BOM（Unicode）</a> — BOM の本来の役割、UTF-8 でシグネチャとして使う意味、<code>#!</code> を壊す副作用までを一次情報で確認できる。</li>
-          <li><a href="https://docs.python.org/3/library/codecs.html#module-encodings.utf_8_sig">encodings.utf_8_sig（Python ドキュメント）</a> — 書き込み時に BOM を付け、読み込み時に BOM を読み飛ばす <code>utf-8-sig</code> の仕様。</li>
-          <li><a href="https://learn.microsoft.com/en-us/windows/win32/intl/code-page-identifiers">Code Page Identifiers（Microsoft Learn）</a> — 932（日本語）や 65001（UTF-8）など、Windows のコードページ番号の一覧。</li>
+          <li><a href="https://unicode.org/reports/tr35/tr35-dates.html">UTS #35 Part 4: Dates</a> — <code>y</code>・<code>Y</code>・<code>w</code> の定義と、週データ（firstDay・minDays）の一次資料。</li>
+          <li><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/temporal/WeekFields.html">Java SE 21: WeekFields</a> — 始まりの曜日と最低日数で週基準年がどう変わるかを、2008〜2009 年の表で示している。</li>
+          <li><a href="https://errorprone.info/bugpattern/MisusedWeekYear">Error Prone: MisusedWeekYear</a> — <code>YYYY</code> の誤用を検出するチェックの解説。CI に入れる際の参考になる。</li>
+          <li><a href="https://momentjs.com/docs/#/displaying/format/">Moment.js: format</a> — <code>YYYY</code> が暦の年で <code>gggg</code>・<code>GGGG</code> が週基準年という、Java とは逆の割り当てを確認できる。</li>
         </ul>
       </div>
     </article>
@@ -156,6 +136,11 @@ for enc in ["utf-8", "utf-8-sig"]:
     <!-- recent:start -->
     <section class="section recent-articles">
       <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-12-30.html">UTF-8 で書き出した CSV なのに、なぜ Excel で開くと「蜷榊燕」のように化けるのか？</a></h3>
+        <div class="summary">テキストファイルは自分の文字コードを記録しないため、BOM の無い UTF-8 の CSV を Excel が CP932 として読み、「名前」が「蜷榊燕」になる。BOM の仕組みと、付けた時の副作用（先頭列名の化け・#! の破損）まで解説する。</div>
+        <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-30</span></div>
+      </div>
       <div class="card">
         <h3><a href="archive/2026-12-29.html">df では 30% しか使っていないのに、なぜ「No space left on device」で書き込めないのか？</a></h3>
         <div class="summary">ファイルを作るにはデータブロックとは別に inode が 1 つ要り、ext4 はその総数をフォーマット時に固定するため、小さなファイルが溜まると容量が残っていても No space left on device になる。</div>
@@ -170,11 +155,6 @@ for enc in ["utf-8", "utf-8-sig"]:
         <h3><a href="archive/2026-12-27.html">サーバーはエラーを 1 行も出していないのに、なぜアクセスが集中した瞬間だけ接続に 1 秒以上かかるのか？</a></h3>
         <div class="summary">TCP 接続は accept() より前にカーネルが完成させて accept キューに並べ、あふれた SYN は黙って捨てられるため、アプリログに痕跡の無い 1 秒単位の接続遅延が起きる。</div>
         <div class="meta"><span class="tag tag-network">Network</span><span>🌿 基礎</span><span>⏱ 約 8 分</span><span>2026-12-27</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-12-26.html">NAT が接続を忘れたらすぐエラーになるはずが、なぜ DB クエリは 15 分も固まるのか？（NAT アイドルタイムアウト続編）</a></h3>
-        <div class="summary">RST を返さず黙ってパケットを捨てる中間装置の先では、TCP が約 15 分再送を続けてクエリが固まる。statement_timeout が効かない理由と、keepalive・tcp_user_timeout での上限の付け方を解説。</div>
-        <div class="meta"><span class="tag tag-network">Network</span><span>🌿 基礎</span><span>⏱ 約 8 分</span><span>2026-12-26</span></div>
       </div>
       <div class="recent-more"><a href="archive/">アーカイブですべて見る →</a></div>
     </section>

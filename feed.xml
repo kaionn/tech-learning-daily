@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-30T11:01:00+09:00</updated>
+  <updated>2026-12-31T10:49:19+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>YYYY-MM-dd と書いただけなのに、なぜ年末の数日だけ日付が 1 年先になるのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-31.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2026-12-31.html</id>
+    <updated>2026-12-31T10:49:19+09:00</updated>
+    <summary>日付書式の大文字 Y は暦の年ではなく週基準年を表し、週の切り方はロケールで決まるため、ja_JP では 2026-12-27〜31 が 2027 年扱いになり、ISO 方式では年始が前年扱いになる。</summary>
+  </entry>
   <entry>
     <title>UTF-8 で書き出した CSV なのに、なぜ Excel で開くと「蜷榊燕」のように化けるのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-30.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-12-18.html</id>
     <updated>2026-12-18T09:51:43+09:00</updated>
     <summary>シーケンスや AUTO_INCREMENT は並行する INSERT を待たせないため、払い出した番号を ROLLBACK や一意制約違反でも戻さない。ID は欠番だらけになり、ID 順はコミット順とも一致しない。</summary>
-  </entry>
-  <entry>
-    <title>ループの中で 3 つの関数を作ったのに、なぜ 3 つとも最後の値を返すのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-17.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-12-17.html</id>
-    <updated>2026-12-17T10:52:01+09:00</updated>
-    <summary>クロージャは値ではなく変数そのものを捕まえるため、ループ変数が 1 個しか無いと全員が最終値を読む。Go 1.22 と JS の let は周回ごとに変数を作り直して防ぐが、Go は go.mod の go 行が 1.22 以上のときだけ。</summary>
   </entry>
 </feed>

@@ -38,7 +38,7 @@
         <span class="row-label">カテゴリ</span>
         <button class="chip on" data-cat="">すべて</button>
         <button class="chip" data-cat="container">Container <span class="chip-count">25</span></button>
-        <button class="chip" data-cat="lang">Lang <span class="chip-count">24</span></button>
+        <button class="chip" data-cat="lang">Lang <span class="chip-count">25</span></button>
         <button class="chip" data-cat="network">Network <span class="chip-count">24</span></button>
         <button class="chip" data-cat="db">DB <span class="chip-count">22</span></button>
         <button class="chip" data-cat="security">Security <span class="chip-count">12</span></button>
@@ -63,6 +63,13 @@
 
     <section class="section month" data-month="2026-12">
       <div class="section-title">2026 年 12 月 <span class="count"></span></div>
+      <div class="card" data-cat="lang" data-diff="基礎"
+           data-search="yyyy-mm-dd と書いただけなのに、なぜ年末の数日だけ日付が 1 年先になるのか？ 日付書式の大文字 y は暦の年ではなく週基準年を表す。週の切り方はロケールで決まり、ja_jp では 2026-12-27〜31 が 2027 年扱いになるため、年末の数日だけ日付が 1 年先にずれる。" data-terms="週基準年（week-based year） / 暦の年 / ISO 週番号 / WeekFields / UTS #35">
+        <h3><a href="2026-12-31.html">YYYY-MM-dd と書いただけなのに、なぜ年末の数日だけ日付が 1 年先になるのか？</a></h3>
+        <div class="summary">日付書式の大文字 Y は暦の年ではなく週基準年を表す。週の切り方はロケールで決まり、ja_JP では 2026-12-27〜31 が 2027 年扱いになるため、年末の数日だけ日付が 1 年先にずれる。</div>
+        <div class="term-hit"></div>
+        <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-31</span></div>
+      </div>
       <div class="card" data-cat="lang" data-diff="基礎"
            data-search="utf-8 で書き出した csv なのに、なぜ excel で開くと「蜷榊燕」のように化けるのか？ テキストファイルは自分の文字コードを記録しないため、bom の無い utf-8 の csv を excel が cp932 として読み、「名前」が「蜷榊燕」になる。bom の仕組みと、付けた時の副作用（先頭列名の化け・#! の破損）まで解説する。" data-terms="文字コード（符号化方式） / UTF-8 / CP932 / BOM / 文字化け">
         <h3><a href="2026-12-30.html">UTF-8 で書き出した CSV なのに、なぜ Excel で開くと「蜷榊燕」のように化けるのか？</a></h3>
