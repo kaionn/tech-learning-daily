@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tech Learning Daily — YYYY-MM-dd と書いただけなのに、なぜ年末の数日だけ日付が 1 年先になるのか？</title>
-  <meta name="description" content="日付書式の YYYY は暦の年ではなく「週基準年」を表す。週の切り方はロケールで決まり、ja_JP では 2026-12-27〜31 が 2027 年扱いになるため、年末の数日だけ年がずれる。">
+  <title>Tech Learning Daily — 2038 年問題は古い 32 ビット機の話のはずなのに、なぜ 64 ビットの MySQL は 2040 年の日付を拒否するのか？</title>
+  <meta name="description" content="MySQL の TIMESTAMP 列は 64 ビットサーバーでも 4 バイトの秒数で保存され、2038-01-19 03:14:07 UTC を超える値は strict モードでエラー、非 strict では 0000-00-00 になる。">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Tech Learning Daily">
-  <meta property="og:title" content="Tech Learning Daily — YYYY-MM-dd と書いただけなのに、なぜ年末の数日だけ日付が 1 年先になるのか？">
-  <meta property="og:description" content="日付書式の YYYY は暦の年ではなく「週基準年」を表す。週の切り方はロケールで決まり、ja_JP では 2026-12-27〜31 が 2027 年扱いになるため、年末の数日だけ年がずれる。">
+  <meta property="og:title" content="Tech Learning Daily — 2038 年問題は古い 32 ビット機の話のはずなのに、なぜ 64 ビットの MySQL は 2040 年の日付を拒否するのか？">
+  <meta property="og:description" content="MySQL の TIMESTAMP 列は 64 ビットサーバーでも 4 バイトの秒数で保存され、2038-01-19 03:14:07 UTC を超える値は strict モードでエラー、非 strict では 0000-00-00 になる。">
   <meta property="og:url" content="https://tech-learn.kaion-lab.com/">
   <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -22,113 +22,130 @@
   <div class="container">
     <header>
       <h1>Tech Learning Daily</h1>
-      <div class="date">2026-12-31 (Thu) — 第 167 号</div>
+      <div class="date">2027-01-01 (Fri) — 第 168 号</div>
       <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
     </header>
 
     <article class="article">
       <div class="meta-bar">
-        <span class="tag tag-lang">Lang</span>
+        <span class="tag tag-db">DB</span>
         <span class="difficulty">🌿 基礎</span>
         <span class="read-time">⏱ 約 7 分</span>
       </div>
-      <h2 class="article-title">YYYY-MM-dd と書いただけなのに、なぜ年末の数日だけ日付が 1 年先になるのか？</h2>
-      <p class="lead">大晦日の今日、Java や Kotlin のコードで <code>"YYYY-MM-dd"</code> と書いた日付を出力すると、ja_JP ロケールでは「2027-12-31」が出てくる。1 年後の日付である。このコードは 1 年のうち 360 日ほどは正しい日付を返し、テストも通り、レビューも通る。なぜ年末の数日だけ、年が勝手に進むのだろうか。</p>
+      <h2 class="article-title">2038 年問題は古い 32 ビット機の話のはずなのに、なぜ 64 ビットの MySQL は 2040 年の日付を拒否するのか？</h2>
+      <p class="lead">2027 年が始まった。2038 年まではあと 11 年ある。ところが「15 年契約の満了日」や「有効期限 20 年のトークン」を保存しようとした瞬間、64 ビットの Linux で動く最新の MySQL が <code>Incorrect datetime value</code> を返すことがある。2038 年問題は組み込み機器や古い 32 ビット OS の話だと思っていたなら、それはどこで間違っていたのか。</p>
 
       <div class="tldr">
         <div class="box-title">🎯 3 行まとめ</div>
         <ul>
-          <li>日付書式の大文字 <code>Y</code> は暦の年ではなく、週の区切りで年が切り替わる「週基準年」を表す。暦の年は小文字の <code>y</code> である。</li>
-          <li>週が何曜日に始まり、何日あれば新年の第 1 週と数えるかはロケールで決まり、ja_JP（日曜始まり・最低 1 日）では 2026-12-27〜31 が 2027 年の第 1 週に入る。</li>
-          <li>ISO 方式のロケールでは逆に年始の数日が前年扱いになるため、年末年始のテストと静的解析で検出するのが現実的な対策になる。</li>
+          <li>2038 年問題は「1970 年からの秒数」を符号付き 32 ビット整数に入れた型が、2038-01-19 03:14:07 UTC の次の 1 秒で負に回り込む問題である。</li>
+          <li>CPU や OS が 64 ビットでも、データの格納形式が 32 ビットなら逃げられない。MySQL の <code>TIMESTAMP</code> 列は 4 バイトで保存され、上限がまさにこの時刻である。</li>
+          <li>未来の日付は今日すでに書き込まれる。strict モードならエラー、非 strict なら <code>0000-00-00</code> に化けるので、期限・満了日には <code>DATETIME</code> を使う。</li>
         </ul>
       </div>
 
       <section class="body-section">
-        <h3>年には「暦の年」と「週で数える年」の 2 種類がある</h3>
-        <p>日付書式のパターン文字は、Unicode の日付書式規約（UTS #35）を下敷きにしている。Java の <code>DateTimeFormatter</code>、Android、iOS の <code>DateFormatter</code>、JS の date-fns などがこの体系を採用しており、大文字と小文字で意味が違う。<code>y</code> は 1 月 1 日に切り替わる<strong>暦の年</strong>、<code>Y</code> は<strong>週基準年</strong>（week-based year。年の切り替わりを週の境目に合わせた年の数え方）である。</p>
-        <p>週基準年は、「第 N 週」で集計する業務のためにある。週番号は年をまたぐ週を半分に割れない。12 月 30 日から 1 月 5 日までの週を「2026 年の第 53 週」と「2027 年の第 1 週」に分けると、週次レポートの 1 行が 2 つに割れてしまう。そこで 1 つの週は丸ごとどちらかの年に属させ、その帰属先の年を週基準年と呼ぶ。だから年末か年始の数日は、暦の年と週基準年が食い違う。</p>
-        <p>UTS #35 は、週番号 <code>w</code> と年を組み合わせるパターンでは <code>y</code> ではなく <code>Y</code> を使うよう注記している。<code>Y</code> は <code>w</code> と組んで「2027 年第 1 週」と書くための記号で、<code>MM-dd</code> と組むための記号ではない。</p>
+        <h3>時刻は「1970 年からの秒数」という 1 個の整数である</h3>
+        <p>多くのシステムは時刻を <strong>Unix 時間</strong>（1970-01-01 00:00:00 UTC からの経過秒数）で扱う。年・月・日・時を別々に持つより、整数 1 個の方が比較も引き算も速く、タイムゾーンにも依存しないからだ。C 言語でこの秒数を入れる型が <code>time_t</code> で、昔の Unix では符号付き 32 ビット整数として定義された。</p>
+        <p><strong>符号付き 32 ビット整数</strong>（先頭 1 ビットを正負に使う 32 ビットの整数）が表せる最大値は 2<sup>31</sup>−1 = 2147483647 である。これを Unix 時間として読むと 2038-01-19 03:14:07 UTC、日本時間では同日 12:14:07 になる。符号付きにしたのは 1970 年より前の日付を負の数で表すためで、その代償として上限が半分になった。</p>
+        <p>最大値に 1 を足すと、ビット列は先頭ビットだけが立った形になり、符号付きとして解釈すると −2147483648 になる。これが <strong>オーバーフロー</strong>（型が表せる範囲を超えて値が回り込むこと）で、時刻として読むと 1901-12-13 20:45:52 UTC だ。時計は 2038 年から 1901 年へ飛ぶ。</p>
+        <pre class="diagram">  符号付き 32 ビットの秒数
+
+  0x7FFFFFFF =  2147483647
+      │  2038-01-19 03:14:07 UTC
+      │
+      ▼ +1 秒（先頭ビットが立つ）
+  0x80000000 = -2147483648
+      │  1901-12-13 20:45:52 UTC
+      ▼
+  ┌──────────────────────────────┐
+  │ 期限切れ判定・ソート・差分  │
+  │ が全部逆転する              │
+  └──────────────────────────────┘</pre>
       </section>
 
       <section class="body-section">
-        <h3>週の切り方はロケールが決める</h3>
-        <p>どの週が新年の第 1 週になるかは、2 つの値で決まる。週の<strong>始まりの曜日</strong>と、<strong>最低日数</strong>（新年の日付が何日以上入っていれば、その週を新年の第 1 週と数えるか）である。Java ではこの組を <code>WeekFields</code> と呼び、ISO 8601 の定義は「月曜始まり・最低 4 日」、Java のドキュメントは米国の慣習を「日曜始まり・最低 1 日」と説明している。</p>
-        <p>手元の Java 25 で確かめると、ja_JP と en_US はどちらも <code>WeekFields[SUNDAY,1]</code>、fr_FR と en_GB は <code>WeekFields[MONDAY,4]</code> だった。最低 1 日ということは、1 月 1 日を含む週がそのまま新年の第 1 週になる。2027 年 1 月 1 日は金曜日なので、その週の日曜日である 2026-12-27 から 31 日までの 5 日間が、週基準年では 2027 年になる。</p>
-<pre class="diagram">       Sun Mon Tue Wed Thu│Fri Sat
-date    27  28  29  30  31│  1   2
-──────────────────────────┼────────
-y       2026              │2027
-──────────────────────────┴────────
-Y ja_JP ◀──── 2027 (week 1) ─────▶
-Y ISO   ◀──── 2026 (week 52-53) ──▶</pre>
-        <p>年が 1 年先になるのは日本と米国の利用者だけかというと、そうではない。ISO 方式（月曜始まり・最低 4 日）では 2027 年の第 1 週は 1 月 4 日の月曜から始まるので、2027-01-01〜03 の 3 日間が週基準年 2026 に属する。en_GB のサーバーでは年末ではなく年始に、日付が 1 年前に戻る。同じバグでも、ずれる向きと日はロケールと曜日の並びで毎年変わる。</p>
+        <h3>64 ビット化で解決した「はず」の範囲</h3>
+        <p>OS 側の対策は進んでいる。64 ビットの Linux では <code>time_t</code> は最初から 64 ビットで、上限は事実上気にしなくてよい。32 ビット環境についても、Linux カーネルの y2038 対応を進めた Arnd Bergmann は 5.6 を「2038 年以降も動く 32 ビットシステムの土台にできる最初のリリース」と述べ、glibc は 2.34 から <code>_TIME_BITS=64</code> を指定してビルドすれば 64 ビットの <code>time_t</code> を使えるようになった。</p>
+        <p>そのため「自分のサーバーは 64 ビットだから無関係」と考えたくなる。しかし 64 ビット化されたのは OS と C ライブラリの中の <code>time_t</code> という 1 つの型にすぎない。アプリケーションが自分で決めた保存形式、つまり DB の列型・バイナリのファイル形式・プロトコルのフィールドが 32 ビットのままなら、CPU が何ビットでも上限は変わらない。値は 64 ビットのメモリ上で正しく計算され、32 ビットの箱に入れる瞬間に溢れる。</p>
       </section>
 
       <div class="analogy">
         <div class="box-title">🍱 たとえるなら</div>
-        <p>学校の「年度」と暦の年の違いに近い。2027 年 2 月の出来事は「2026 年度」に属し、どちらの数字で書くかによって同じ日付の年が変わる。<code>YYYY</code> は暦の年の欄に年度の数字を書いてしまう間違いにあたる。年度との違いは、週基準年の境目が 4 月 1 日のような固定日ではなく「その年の曜日の並び」と「国ごとの週の数え方」で毎年動き、ずれる期間が数日しかないので気づきにくいことだ。</p>
+        <p>役所のシステムを最新 PC に入れ替えても、紙の申請書の生年月日欄が「昭和 □□ 年」の 2 桁しかなければ、平成生まれは書けない。計算機の性能ではなく、記入欄の桁数が上限を決める。MySQL の <code>TIMESTAMP</code> 列は、この 2 桁しかない記入欄にあたる。</p>
       </div>
 
       <section class="body-section">
-        <h3>なぜテストをすり抜けるのか、どう防ぐのか</h3>
-        <p>この誤りが本番まで残るのは、ずれる日が年に 0〜数日しかないからである。テストの固定日付は 6 月 15 日のような年央の日であることが多く、その日は <code>y</code> と <code>Y</code> が同じ値を返す。さらに結果はロケールと曜日の並びに依存するため、開発者の PC と本番コンテナでずれる日が違うこともある。Error Prone（Google の Java 向け静的解析ツール）は <code>w</code> を伴わない <code>YYYY</code> を <code>MisusedWeekYear</code> としてエラー扱いにしており、その解説は 2014 年末の Twitter の障害をこの誤りの例として挙げている。</p>
-        <p>修正自体は 1 文字で済む。ただし言語によって同じ文字列の意味が違う点に注意が要る。</p>
-<pre class="code">// Java / Kotlin: 暦の年は小文字 y
-DateTimeFormatter.ofPattern("yyyy-MM-dd")   // ○
-DateTimeFormatter.ofPattern("YYYY-MM-dd")   // × 週基準年
+        <h3>MySQL の TIMESTAMP は 4 バイトの秒数で保存される</h3>
+        <p>MySQL のリファレンスマニュアルによると、<code>TIMESTAMP</code> の範囲は <code>'1970-01-01 00:00:01'</code> UTC から <code>'2038-01-19 03:14:07'</code> UTC で、格納サイズは 4 バイト（＋小数秒の分）である。値は接続のタイムゾーンから UTC に変換して保存され、読み出し時に戻される。中身はまさに Unix 時間の 32 ビット整数だ。一方 <code>DATETIME</code> は 5 バイト（＋小数秒の分）で、範囲は <code>'1000-01-01 00:00:00'</code> から <code>'9999-12-31 23:59:59'</code> と広い。</p>
+        <p>範囲外の値を入れたときの挙動は <code>sql_mode</code> で変わる。MySQL 8.4.13 の既定（<code>STRICT_TRANS_TABLES</code> を含む）で試すと、<code>'2038-01-19 03:14:08'</code> UTC の INSERT は <code>ERROR 1292: Incorrect datetime value</code> で失敗した。<code>sql_mode=''</code> の非 strict 環境では INSERT は成功し、警告 <code>1264 Out of range value</code> だけを残して値は <code>0000-00-00 00:00:00</code> になった。エラーにならない方が危険で、期限がゼロ日付になったレコードはアプリ側の比較で「とっくに期限切れ」扱いになりうる。</p>
+        <pre class="code">-- 期限・満了日・予約日など未来を指す列
+ALTER TABLE contracts
+  MODIFY expires_at DATETIME NOT NULL;</pre>
+        <p>なお、同じ MySQL でも関数側は 64 ビットプラットフォームで拡張されている。<code>UNIX_TIMESTAMP()</code> は 64 ビット環境なら 3001 年までの日付を受け付け、<code>FROM_UNIXTIME(2147483648)</code> も <code>2038-01-19 03:14:08</code> を返す。関数は通るのに列に入れると落ちる、というずれが調査を混乱させる。</p>
+      </section>
 
-// date-fns (v2 以降): YYYY はオプション無しだと例外
-format(d, "YYYY-MM-dd")  // RangeError: Use `yyyy` instead of `YYYY`
-format(d, "yyyy-MM-dd")  // ○</pre>
-        <p>date-fns は既定で <code>YYYY</code> を拒否し、<code>useAdditionalWeekYearTokens: true</code> を渡した場合だけ週基準年として出力する（手元の v4.4.0 で確認）。一方 Moment.js では <code>YYYY</code> が暦の年で、週基準年は <code>gggg</code>（ロケール）と <code>GGGG</code>（ISO）である。Moment から移行する際に書式文字列をそのまま持ち込むと、date-fns では例外、Java では週基準年になる。Ruby・Python の <code>strftime</code> では <code>%Y</code> が暦の年、<code>%G</code> が ISO 週基準年で、こちらは取り違えにくい記号になっている。</p>
+      <section class="body-section">
+        <h3>「まだ 11 年ある」が通用しない理由</h3>
+        <p>2038 年問題は 2038 年に起きるとは限らない。システムが扱うのは現在時刻だけでなく、「現在＋期間」で計算された未来の日付だからだ。今日 2027-01-01 に 12 年契約を登録すれば、満了日は 2039 年になる。長期ローン、証明書の有効期限、「無期限」の代わりに入れた遠い未来日など、未来を指す値は今日の INSERT で上限にぶつかる。</p>
+        <p>Rails で作ったテーブルなら多くの場合は無事である。Rails の MySQL アダプタは <code>t.datetime</code> や <code>t.timestamps</code>（<code>created_at</code> / <code>updated_at</code>）を <code>DATETIME</code> 型で作るからだ。危ないのは、別言語の旧システムから引き継いだスキーマや、明示的に <code>t.timestamp</code> と書いた列である。なお PostgreSQL の <code>timestamp</code> / <code>timestamptz</code> は 8 バイトで、上限は西暦 294276 年なので、この問題は起きない。</p>
       </section>
 
       <div class="practical">
         <div class="box-title">💼 実務でどう出会うか</div>
-        <p>典型は Android・iOS アプリや Java/Kotlin のバックエンドで、帳票のファイル名、API に送る日付文字列、ログのタイムスタンプを <code>YYYY</code> で組み立てているケースである。年末の数日だけ「1 年後の日付」が DB に入り、有効期限やトークンの日時比較が狂う。日付を文字列でやり取りする箇所を grep で <code>YYYY</code> 検索し、<code>w</code> と組まれていないものを <code>yyyy</code> に直すのが最初の一手になる。テストには 12 月 29〜31 日と 1 月 1〜3 日を固定日付として加え、ロケールを明示して実行すると再発を防ぎやすい。</p>
+        <p>典型は「契約期間を長めに設定したユーザーだけ保存に失敗する」「有効期限に 9999 年や 2099 年を入れた無期限トークンが、なぜか即座に失効する」という問い合わせだ。原因調査ではまず <code>SHOW CREATE TABLE</code> で列型が <code>timestamp</code> になっていないかを見る。過去・現在の記録（<code>created_at</code> やログの発生時刻）は当面 <code>TIMESTAMP</code> でも動くが、未来を指す列は今すぐ <code>DATETIME</code> に変えておく。アプリ側でも、Unix 秒を 32 ビット整数型（Go の <code>int32</code>、Java の <code>int</code> など）に詰めている箇所やバイナリ形式がないかを合わせて確認するとよい。</p>
       </div>
 
       <div class="hands-on">
         <div class="box-title">⌨️ 手を動かす（5 分）</div>
-        <p>暦の年と ISO 週基準年が食い違う日を、Mac の Python と <code>date</code> で確かめる。<code>%G</code> が ISO 週基準年、<code>%V</code> が ISO 週番号である。</p>
-<pre class="code">python3 -c '
-import datetime as dt
-for s in ["2024-12-30", "2026-12-31", "2027-01-01", "2027-01-04"]:
-    d = dt.date.fromisoformat(s)
-    print(s, d.strftime("%a  y=%Y  G=%G-W%V"))
-'
-date -j -f "%Y-%m-%d" "2024-12-30" "+%Y %G-W%V"</pre>
-        <p>2024-12-30 は <code>G=2025-W01</code>（年末に 1 年先）、2027-01-01 は <code>G=2026-W53</code>（年始に 1 年前）になるはずだ。Java が入っていれば、<code>jshell</code> で <code>LocalDate.of(2026, 12, 31).format(DateTimeFormatter.ofPattern("YYYY-MM-dd", Locale.JAPAN))</code> を評価すると <code>"2027-12-31"</code>、<code>Locale.UK</code> に替えると <code>"2026-12-31"</code> が返り、ロケールで結果が変わることも観察できる。</p>
+        <p>まず 32 ビットの回り込みを Mac の <code>date</code> と <code>python3</code> で確かめ、次に Docker の MySQL で列型による差を見る。</p>
+        <pre class="code"># 上限の秒数と、その 1 秒後を時刻に変換
+date -u -r 2147483647
+date -u -r 2147483648
+
+# 2147483648 を符号付き 32 ビットに詰めると何になるか
+python3 -c "import struct,datetime as d;v=struct.unpack('&lt;i',struct.pack('&lt;I',2**31))[0];print(v,d.datetime.fromtimestamp(v,d.timezone.utc))"
+
+# MySQL 8.4 で TIMESTAMP と DATETIME に同じ未来日を入れる
+docker run -d --name y38 -e MYSQL_ALLOW_EMPTY_PASSWORD=1 mysql:8.4
+sleep 30
+docker exec y38 mysql -uroot -e "
+CREATE DATABASE t; USE t; SET time_zone='+00:00';
+CREATE TABLE e (ts TIMESTAMP NULL, dt DATETIME);
+INSERT INTO e (dt) VALUES ('2040-01-01');
+INSERT INTO e (ts) VALUES ('2040-01-01');"
+docker rm -f y38</pre>
+        <p><code>date</code> は 64 ビットなので 2 行とも 2038 年を正しく表示する。<code>python3</code> の行は <code>-2147483648 1901-12-13 20:45:52+00:00</code> を出し、32 ビットに詰めた瞬間に 1901 年へ飛ぶことが分かる。MySQL では <code>DATETIME</code> への INSERT は通り、<code>TIMESTAMP</code> への INSERT だけが <code>ERROR 1292 (22007): Incorrect datetime value</code> で失敗するはずだ（起動が遅い場合は <code>sleep</code> を延ばす）。</p>
       </div>
 
       <div class="misconceptions">
         <div class="box-title">🙅 よくある誤解</div>
         <ul>
-          <li><span class="wrong"><code>YYYY</code> と <code>yyyy</code> は書き方の好みの違い</span> — UTS #35 系の書式では別のフィールドで、大文字は週基準年を指す。<code>DD</code>（年内通算日）と <code>dd</code>（月内の日）も同様に別物である。</li>
-          <li><span class="wrong">週基準年は ISO 8601 の 1 種類だけ</span> — <code>Y</code> の計算は書式のロケールの <code>WeekFields</code> に従うので、ja_JP と en_GB では同じ日付でも結果が違う。ISO 週を明示したいなら Java では <code>IsoFields.WEEK_BASED_YEAR</code> を使う。</li>
-          <li><span class="wrong">年が変わる 1 月 1 日だけ気をつければよい</span> — ずれるのは 1 月 1 日と同じ週に入る年末または年始の日で、1 月 1 日自体は正しく出ることもある。</li>
+          <li><span class="wrong">64 ビットのサーバーなら 2038 年問題とは無関係</span> — 64 ビット化されたのは OS の <code>time_t</code> であり、DB の列型やファイル形式が 32 ビットなら上限はそのまま残る。</li>
+          <li><span class="wrong">問題が表に出るのは 2038 年 1 月になってから</span> — 満了日や有効期限のような未来の日付は今日保存されるので、上限を超える値を扱った時点で壊れる。</li>
+          <li><span class="wrong">範囲外の日付は必ずエラーで弾かれる</span> — strict モードでない MySQL では警告だけで <code>0000-00-00 00:00:00</code> として保存され、静かにデータが壊れる。</li>
         </ul>
       </div>
 
       <div class="glossary">
         <div class="box-title">📖 用語ミニ辞典</div>
         <dl>
-          <dt>週基準年（week-based year）</dt><dd>年の切り替わりを週の境目に合わせた年。書式記号は <code>Y</code>。</dd>
-          <dt>暦の年</dt><dd>1 月 1 日に切り替わる通常の年。書式記号は <code>y</code>（strftime では <code>%Y</code>）。</dd>
-          <dt>ISO 週番号</dt><dd>ISO 8601 の週の数え方。月曜始まりで、新年の日を 4 日以上含む週が第 1 週。</dd>
-          <dt>WeekFields</dt><dd>Java で「週の始まりの曜日」と「第 1 週の最低日数」の組を表すクラス。ロケールごとに値が違う。</dd>
-          <dt>UTS #35</dt><dd>Unicode のロケールデータ規約。日付書式のパターン文字の意味を定めている。</dd>
+          <dt>Unix 時間</dt><dd>1970-01-01 00:00:00 UTC からの経過秒数で時刻を表す方式。</dd>
+          <dt>time_t</dt><dd>C 言語で Unix 時間を格納する型。古い 32 ビット環境では符号付き 32 ビット整数だった。</dd>
+          <dt>符号付き 32 ビット整数</dt><dd>先頭ビットを正負に使う 32 ビット整数。最大値は 2147483647。</dd>
+          <dt>オーバーフロー</dt><dd>型が表せる範囲を超えた値が回り込み、符号付き整数では負の最小値に飛ぶこと。</dd>
+          <dt>TIMESTAMP 型（MySQL）</dt><dd>UTC に変換した秒数を 4 バイトで保存する列型。上限は 2038-01-19 03:14:07 UTC。</dd>
+          <dt>strict モード</dt><dd>MySQL の sql_mode の一つ。不正・範囲外の値を警告ではなくエラーにする。</dd>
         </dl>
       </div>
 
       <div class="further-reading">
         <div class="box-title">🔗 もっと深く</div>
         <ul>
-          <li><a href="https://unicode.org/reports/tr35/tr35-dates.html">UTS #35 Part 4: Dates</a> — <code>y</code>・<code>Y</code>・<code>w</code> の定義と、週データ（firstDay・minDays）の一次資料。</li>
-          <li><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/temporal/WeekFields.html">Java SE 21: WeekFields</a> — 始まりの曜日と最低日数で週基準年がどう変わるかを、2008〜2009 年の表で示している。</li>
-          <li><a href="https://errorprone.info/bugpattern/MisusedWeekYear">Error Prone: MisusedWeekYear</a> — <code>YYYY</code> の誤用を検出するチェックの解説。CI に入れる際の参考になる。</li>
-          <li><a href="https://momentjs.com/docs/#/displaying/format/">Moment.js: format</a> — <code>YYYY</code> が暦の年で <code>gggg</code>・<code>GGGG</code> が週基準年という、Java とは逆の割り当てを確認できる。</li>
+          <li><a href="https://dev.mysql.com/doc/refman/8.4/en/datetime.html">MySQL 8.4 Reference Manual: The DATE, DATETIME, and TIMESTAMP Types</a> — 各型の範囲、TIMESTAMP の UTC 変換、不正値がゼロ日付になる条件の一次情報。</li>
+          <li><a href="https://dev.mysql.com/doc/refman/8.4/en/date-and-time-functions.html">MySQL 8.4 Reference Manual: Date and Time Functions</a> — <code>UNIX_TIMESTAMP()</code> / <code>FROM_UNIXTIME()</code> が 32 ビットと 64 ビットでどう範囲が違うか。</li>
+          <li><a href="https://sourceware.org/glibc/wiki/Y2038ProofnessDesign">glibc wiki: Y2038 Proofness Design</a> — 32 ビット環境で <code>time_t</code> を 64 ビット化するために glibc が何を変えたかの設計文書。</li>
+          <li><a href="https://www.postgresql.org/docs/current/datatype-datetime.html">PostgreSQL Documentation: Date/Time Types</a> — 8 バイトの timestamp が持つ範囲を MySQL と比べられる。</li>
         </ul>
       </div>
     </article>
@@ -136,6 +153,11 @@ date -j -f "%Y-%m-%d" "2024-12-30" "+%Y %G-W%V"</pre>
     <!-- recent:start -->
     <section class="section recent-articles">
       <div class="section-title">最近の記事</div>
+      <div class="card">
+        <h3><a href="archive/2026-12-31.html">YYYY-MM-dd と書いただけなのに、なぜ年末の数日だけ日付が 1 年先になるのか？</a></h3>
+        <div class="summary">日付書式の大文字 Y は暦の年ではなく週基準年を表す。週の切り方はロケールで決まり、ja_JP では 2026-12-27〜31 が 2027 年扱いになるため、年末の数日だけ日付が 1 年先にずれる。</div>
+        <div class="meta"><span class="tag tag-lang">Lang</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2026-12-31</span></div>
+      </div>
       <div class="card">
         <h3><a href="archive/2026-12-30.html">UTF-8 で書き出した CSV なのに、なぜ Excel で開くと「蜷榊燕」のように化けるのか？</a></h3>
         <div class="summary">テキストファイルは自分の文字コードを記録しないため、BOM の無い UTF-8 の CSV を Excel が CP932 として読み、「名前」が「蜷榊燕」になる。BOM の仕組みと、付けた時の副作用（先頭列名の化け・#! の破損）まで解説する。</div>
@@ -150,11 +172,6 @@ date -j -f "%Y-%m-%d" "2024-12-30" "+%Y %G-W%V"</pre>
         <h3><a href="archive/2026-12-28.html">timeout: 5000 と書いたのに、なぜ SQLite は待たずに「database is locked」を返すのか？</a></h3>
         <div class="summary">SQLite の書き手はファイル全体で同時に 1 人。busy_timeout は空きを待つ設定だが、読み取りから書き込みへ昇格する DEFERRED トランザクションは待っても無駄なため timeout を無視して即失敗する。</div>
         <div class="meta"><span class="tag tag-db">DB</span><span>🌿 基礎</span><span>⏱ 約 8 分</span><span>2026-12-28</span></div>
-      </div>
-      <div class="card">
-        <h3><a href="archive/2026-12-27.html">サーバーはエラーを 1 行も出していないのに、なぜアクセスが集中した瞬間だけ接続に 1 秒以上かかるのか？</a></h3>
-        <div class="summary">TCP 接続は accept() より前にカーネルが完成させて accept キューに並べ、あふれた SYN は黙って捨てられるため、アプリログに痕跡の無い 1 秒単位の接続遅延が起きる。</div>
-        <div class="meta"><span class="tag tag-network">Network</span><span>🌿 基礎</span><span>⏱ 約 8 分</span><span>2026-12-27</span></div>
       </div>
       <div class="recent-more"><a href="archive/">アーカイブですべて見る →</a></div>
     </section>

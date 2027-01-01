@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2026-12-31T10:49:19+09:00</updated>
+  <updated>2027-01-01T11:00:03+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>2038 年問題は古い 32 ビット機の話のはずなのに、なぜ 64 ビットの MySQL は 2040 年の日付を拒否するのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2027-01-01.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2027-01-01.html</id>
+    <updated>2027-01-01T11:00:03+09:00</updated>
+    <summary>MySQL の TIMESTAMP 列は 64 ビットサーバーでも 4 バイトの秒数で保存されるため、2038-01-19 03:14:07 UTC を超える満了日や有効期限は strict モードでエラー、非 strict では 0000-00-00 に化ける。</summary>
+  </entry>
   <entry>
     <title>YYYY-MM-dd と書いただけなのに、なぜ年末の数日だけ日付が 1 年先になるのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2026-12-31.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-12-19.html</id>
     <updated>2026-12-19T09:46:28+09:00</updated>
     <summary>Compose の短い depends_on はコンテナの起動しか待たず、DB が接続を受け付けるかは見ない。healthcheck と condition: service_healthy で合格を待たせ、起動後の障害はアプリ側のリトライで受ける。</summary>
-  </entry>
-  <entry>
-    <title>INSERT が失敗しただけなのに、なぜ次のレコードの ID は番号が飛ぶのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-18.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-12-18.html</id>
-    <updated>2026-12-18T09:51:43+09:00</updated>
-    <summary>シーケンスや AUTO_INCREMENT は並行する INSERT を待たせないため、払い出した番号を ROLLBACK や一意制約違反でも戻さない。ID は欠番だらけになり、ID 順はコミット順とも一致しない。</summary>
   </entry>
 </feed>

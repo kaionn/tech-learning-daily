@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — 2038 年問題は古い 32 ビット機の話のはずなのに、なぜ 64 ビットの MySQL は 2040 年の日付を拒否するのか？</title>
+  <meta name="description" content="MySQL の TIMESTAMP 列は 64 ビットサーバーでも 4 バイトの秒数で保存され、2038-01-19 03:14:07 UTC を超える値は strict モードでエラー、非 strict では 0000-00-00 になる。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — 2038 年問題は古い 32 ビット機の話のはずなのに、なぜ 64 ビットの MySQL は 2040 年の日付を拒否するのか？">
+  <meta property="og:description" content="MySQL の TIMESTAMP 列は 64 ビットサーバーでも 4 バイトの秒数で保存され、2038-01-19 03:14:07 UTC を超える値は strict モードでエラー、非 strict では 0000-00-00 になる。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2027-01-01.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2027-01-01 (Fri) — 第 168 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-db">DB</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">2038 年問題は古い 32 ビット機の話のはずなのに、なぜ 64 ビットの MySQL は 2040 年の日付を拒否するのか？</h2>
+      <p class="lead">2027 年が始まった。2038 年まではあと 11 年ある。ところが「15 年契約の満了日」や「有効期限 20 年のトークン」を保存しようとした瞬間、64 ビットの Linux で動く最新の MySQL が <code>Incorrect datetime value</code> を返すことがある。2038 年問題は組み込み機器や古い 32 ビット OS の話だと思っていたなら、それはどこで間違っていたのか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>2038 年問題は「1970 年からの秒数」を符号付き 32 ビット整数に入れた型が、2038-01-19 03:14:07 UTC の次の 1 秒で負に回り込む問題である。</li>
+          <li>CPU や OS が 64 ビットでも、データの格納形式が 32 ビットなら逃げられない。MySQL の <code>TIMESTAMP</code> 列は 4 バイトで保存され、上限がまさにこの時刻である。</li>
+          <li>未来の日付は今日すでに書き込まれる。strict モードならエラー、非 strict なら <code>0000-00-00</code> に化けるので、期限・満了日には <code>DATETIME</code> を使う。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>時刻は「1970 年からの秒数」という 1 個の整数である</h3>
+        <p>多くのシステムは時刻を <strong>Unix 時間</strong>（1970-01-01 00:00:00 UTC からの経過秒数）で扱う。年・月・日・時を別々に持つより、整数 1 個の方が比較も引き算も速く、タイムゾーンにも依存しないからだ。C 言語でこの秒数を入れる型が <code>time_t</code> で、昔の Unix では符号付き 32 ビット整数として定義された。</p>
+        <p><strong>符号付き 32 ビット整数</strong>（先頭 1 ビットを正負に使う 32 ビットの整数）が表せる最大値は 2<sup>31</sup>−1 = 2147483647 である。これを Unix 時間として読むと 2038-01-19 03:14:07 UTC、日本時間では同日 12:14:07 になる。符号付きにしたのは 1970 年より前の日付を負の数で表すためで、その代償として上限が半分になった。</p>
+        <p>最大値に 1 を足すと、ビット列は先頭ビットだけが立った形になり、符号付きとして解釈すると −2147483648 になる。これが <strong>オーバーフロー</strong>（型が表せる範囲を超えて値が回り込むこと）で、時刻として読むと 1901-12-13 20:45:52 UTC だ。時計は 2038 年から 1901 年へ飛ぶ。</p>
+        <pre class="diagram">  符号付き 32 ビットの秒数
+
+  0x7FFFFFFF =  2147483647
+      │  2038-01-19 03:14:07 UTC
+      │
+      ▼ +1 秒（先頭ビットが立つ）
+  0x80000000 = -2147483648
+      │  1901-12-13 20:45:52 UTC
+      ▼
+  ┌──────────────────────────────┐
+  │ 期限切れ判定・ソート・差分  │
+  │ が全部逆転する              │
+  └──────────────────────────────┘</pre>
+      </section>
+
+      <section class="body-section">
+        <h3>64 ビット化で解決した「はず」の範囲</h3>
+        <p>OS 側の対策は進んでいる。64 ビットの Linux では <code>time_t</code> は最初から 64 ビットで、上限は事実上気にしなくてよい。32 ビット環境についても、Linux カーネルの y2038 対応を進めた Arnd Bergmann は 5.6 を「2038 年以降も動く 32 ビットシステムの土台にできる最初のリリース」と述べ、glibc は 2.34 から <code>_TIME_BITS=64</code> を指定してビルドすれば 64 ビットの <code>time_t</code> を使えるようになった。</p>
+        <p>そのため「自分のサーバーは 64 ビットだから無関係」と考えたくなる。しかし 64 ビット化されたのは OS と C ライブラリの中の <code>time_t</code> という 1 つの型にすぎない。アプリケーションが自分で決めた保存形式、つまり DB の列型・バイナリのファイル形式・プロトコルのフィールドが 32 ビットのままなら、CPU が何ビットでも上限は変わらない。値は 64 ビットのメモリ上で正しく計算され、32 ビットの箱に入れる瞬間に溢れる。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>役所のシステムを最新 PC に入れ替えても、紙の申請書の生年月日欄が「昭和 □□ 年」の 2 桁しかなければ、平成生まれは書けない。計算機の性能ではなく、記入欄の桁数が上限を決める。MySQL の <code>TIMESTAMP</code> 列は、この 2 桁しかない記入欄にあたる。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>MySQL の TIMESTAMP は 4 バイトの秒数で保存される</h3>
+        <p>MySQL のリファレンスマニュアルによると、<code>TIMESTAMP</code> の範囲は <code>'1970-01-01 00:00:01'</code> UTC から <code>'2038-01-19 03:14:07'</code> UTC で、格納サイズは 4 バイト（＋小数秒の分）である。値は接続のタイムゾーンから UTC に変換して保存され、読み出し時に戻される。中身はまさに Unix 時間の 32 ビット整数だ。一方 <code>DATETIME</code> は 5 バイト（＋小数秒の分）で、範囲は <code>'1000-01-01 00:00:00'</code> から <code>'9999-12-31 23:59:59'</code> と広い。</p>
+        <p>範囲外の値を入れたときの挙動は <code>sql_mode</code> で変わる。MySQL 8.4.13 の既定（<code>STRICT_TRANS_TABLES</code> を含む）で試すと、<code>'2038-01-19 03:14:08'</code> UTC の INSERT は <code>ERROR 1292: Incorrect datetime value</code> で失敗した。<code>sql_mode=''</code> の非 strict 環境では INSERT は成功し、警告 <code>1264 Out of range value</code> だけを残して値は <code>0000-00-00 00:00:00</code> になった。エラーにならない方が危険で、期限がゼロ日付になったレコードはアプリ側の比較で「とっくに期限切れ」扱いになりうる。</p>
+        <pre class="code">-- 期限・満了日・予約日など未来を指す列
+ALTER TABLE contracts
+  MODIFY expires_at DATETIME NOT NULL;</pre>
+        <p>なお、同じ MySQL でも関数側は 64 ビットプラットフォームで拡張されている。<code>UNIX_TIMESTAMP()</code> は 64 ビット環境なら 3001 年までの日付を受け付け、<code>FROM_UNIXTIME(2147483648)</code> も <code>2038-01-19 03:14:08</code> を返す。関数は通るのに列に入れると落ちる、というずれが調査を混乱させる。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>「まだ 11 年ある」が通用しない理由</h3>
+        <p>2038 年問題は 2038 年に起きるとは限らない。システムが扱うのは現在時刻だけでなく、「現在＋期間」で計算された未来の日付だからだ。今日 2027-01-01 に 12 年契約を登録すれば、満了日は 2039 年になる。長期ローン、証明書の有効期限、「無期限」の代わりに入れた遠い未来日など、未来を指す値は今日の INSERT で上限にぶつかる。</p>
+        <p>Rails で作ったテーブルなら多くの場合は無事である。Rails の MySQL アダプタは <code>t.datetime</code> や <code>t.timestamps</code>（<code>created_at</code> / <code>updated_at</code>）を <code>DATETIME</code> 型で作るからだ。危ないのは、別言語の旧システムから引き継いだスキーマや、明示的に <code>t.timestamp</code> と書いた列である。なお PostgreSQL の <code>timestamp</code> / <code>timestamptz</code> は 8 バイトで、上限は西暦 294276 年なので、この問題は起きない。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>典型は「契約期間を長めに設定したユーザーだけ保存に失敗する」「有効期限に 9999 年や 2099 年を入れた無期限トークンが、なぜか即座に失効する」という問い合わせだ。原因調査ではまず <code>SHOW CREATE TABLE</code> で列型が <code>timestamp</code> になっていないかを見る。過去・現在の記録（<code>created_at</code> やログの発生時刻）は当面 <code>TIMESTAMP</code> でも動くが、未来を指す列は今すぐ <code>DATETIME</code> に変えておく。アプリ側でも、Unix 秒を 32 ビット整数型（Go の <code>int32</code>、Java の <code>int</code> など）に詰めている箇所やバイナリ形式がないかを合わせて確認するとよい。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>まず 32 ビットの回り込みを Mac の <code>date</code> と <code>python3</code> で確かめ、次に Docker の MySQL で列型による差を見る。</p>
+        <pre class="code"># 上限の秒数と、その 1 秒後を時刻に変換
+date -u -r 2147483647
+date -u -r 2147483648
+
+# 2147483648 を符号付き 32 ビットに詰めると何になるか
+python3 -c "import struct,datetime as d;v=struct.unpack('&lt;i',struct.pack('&lt;I',2**31))[0];print(v,d.datetime.fromtimestamp(v,d.timezone.utc))"
+
+# MySQL 8.4 で TIMESTAMP と DATETIME に同じ未来日を入れる
+docker run -d --name y38 -e MYSQL_ALLOW_EMPTY_PASSWORD=1 mysql:8.4
+sleep 30
+docker exec y38 mysql -uroot -e "
+CREATE DATABASE t; USE t; SET time_zone='+00:00';
+CREATE TABLE e (ts TIMESTAMP NULL, dt DATETIME);
+INSERT INTO e (dt) VALUES ('2040-01-01');
+INSERT INTO e (ts) VALUES ('2040-01-01');"
+docker rm -f y38</pre>
+        <p><code>date</code> は 64 ビットなので 2 行とも 2038 年を正しく表示する。<code>python3</code> の行は <code>-2147483648 1901-12-13 20:45:52+00:00</code> を出し、32 ビットに詰めた瞬間に 1901 年へ飛ぶことが分かる。MySQL では <code>DATETIME</code> への INSERT は通り、<code>TIMESTAMP</code> への INSERT だけが <code>ERROR 1292 (22007): Incorrect datetime value</code> で失敗するはずだ（起動が遅い場合は <code>sleep</code> を延ばす）。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">64 ビットのサーバーなら 2038 年問題とは無関係</span> — 64 ビット化されたのは OS の <code>time_t</code> であり、DB の列型やファイル形式が 32 ビットなら上限はそのまま残る。</li>
+          <li><span class="wrong">問題が表に出るのは 2038 年 1 月になってから</span> — 満了日や有効期限のような未来の日付は今日保存されるので、上限を超える値を扱った時点で壊れる。</li>
+          <li><span class="wrong">範囲外の日付は必ずエラーで弾かれる</span> — strict モードでない MySQL では警告だけで <code>0000-00-00 00:00:00</code> として保存され、静かにデータが壊れる。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>Unix 時間</dt><dd>1970-01-01 00:00:00 UTC からの経過秒数で時刻を表す方式。</dd>
+          <dt>time_t</dt><dd>C 言語で Unix 時間を格納する型。古い 32 ビット環境では符号付き 32 ビット整数だった。</dd>
+          <dt>符号付き 32 ビット整数</dt><dd>先頭ビットを正負に使う 32 ビット整数。最大値は 2147483647。</dd>
+          <dt>オーバーフロー</dt><dd>型が表せる範囲を超えた値が回り込み、符号付き整数では負の最小値に飛ぶこと。</dd>
+          <dt>TIMESTAMP 型（MySQL）</dt><dd>UTC に変換した秒数を 4 バイトで保存する列型。上限は 2038-01-19 03:14:07 UTC。</dd>
+          <dt>strict モード</dt><dd>MySQL の sql_mode の一つ。不正・範囲外の値を警告ではなくエラーにする。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://dev.mysql.com/doc/refman/8.4/en/datetime.html">MySQL 8.4 Reference Manual: The DATE, DATETIME, and TIMESTAMP Types</a> — 各型の範囲、TIMESTAMP の UTC 変換、不正値がゼロ日付になる条件の一次情報。</li>
+          <li><a href="https://dev.mysql.com/doc/refman/8.4/en/date-and-time-functions.html">MySQL 8.4 Reference Manual: Date and Time Functions</a> — <code>UNIX_TIMESTAMP()</code> / <code>FROM_UNIXTIME()</code> が 32 ビットと 64 ビットでどう範囲が違うか。</li>
+          <li><a href="https://sourceware.org/glibc/wiki/Y2038ProofnessDesign">glibc wiki: Y2038 Proofness Design</a> — 32 ビット環境で <code>time_t</code> を 64 ビット化するために glibc が何を変えたかの設計文書。</li>
+          <li><a href="https://www.postgresql.org/docs/current/datatype-datetime.html">PostgreSQL Documentation: Date/Time Types</a> — 8 バイトの timestamp が持つ範囲を MySQL と比べられる。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>
