@@ -4,8 +4,15 @@
   <link href="https://tech-learn.kaion-lab.com/"/>
   <link rel="self" href="https://tech-learn.kaion-lab.com/feed.xml"/>
   <id>https://tech-learn.kaion-lab.com/</id>
-  <updated>2027-01-01T11:00:03+09:00</updated>
+  <updated>2027-01-02T11:06:21+09:00</updated>
   <author><name>Tech Learning Daily</name></author>
+  <entry>
+    <title>ssh が切れただけなのに、なぜサーバーで流していた処理まで止まってしまうのか？</title>
+    <link href="https://tech-learn.kaion-lab.com/archive/2027-01-02.html"/>
+    <id>https://tech-learn.kaion-lab.com/archive/2027-01-02.html</id>
+    <updated>2027-01-02T11:06:21+09:00</updated>
+    <summary>ssh が切れると擬似端末のハングアップが SIGHUP としてシェルに届き、シェルが &amp; の裏ジョブにも転送するため処理が止まる。nohup は無視、disown は転送除外、tmux は端末から分離で防ぐ。</summary>
+  </entry>
   <entry>
     <title>2038 年問題は古い 32 ビット機の話のはずなのに、なぜ 64 ビットの MySQL は 2040 年の日付を拒否するのか？</title>
     <link href="https://tech-learn.kaion-lab.com/archive/2027-01-01.html"/>
@@ -96,12 +103,5 @@
     <id>https://tech-learn.kaion-lab.com/archive/2026-12-20.html</id>
     <updated>2026-12-20T08:58:04+09:00</updated>
     <summary>比較関数の無い sort() は要素を文字列にして文字コード順に比べるため 10 が 9 より前に来る。数値は a - b で比べ、真偽値を返す比較関数は使わない。</summary>
-  </entry>
-  <entry>
-    <title>depends_on: db と書いたのに、なぜアプリは起動直後に DB 接続エラーで落ちるのか？</title>
-    <link href="https://tech-learn.kaion-lab.com/archive/2026-12-19.html"/>
-    <id>https://tech-learn.kaion-lab.com/archive/2026-12-19.html</id>
-    <updated>2026-12-19T09:46:28+09:00</updated>
-    <summary>Compose の短い depends_on はコンテナの起動しか待たず、DB が接続を受け付けるかは見ない。healthcheck と condition: service_healthy で合格を待たせ、起動後の障害はアプリ側のリトライで受ける。</summary>
   </entry>
 </feed>

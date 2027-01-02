@@ -41,9 +41,9 @@
         <button class="chip" data-cat="lang">Lang <span class="chip-count">25</span></button>
         <button class="chip" data-cat="network">Network <span class="chip-count">24</span></button>
         <button class="chip" data-cat="db">DB <span class="chip-count">23</span></button>
+        <button class="chip" data-cat="infra">Infra <span class="chip-count">12</span></button>
         <button class="chip" data-cat="security">Security <span class="chip-count">12</span></button>
         <button class="chip" data-cat="dev">Dev <span class="chip-count">11</span></button>
-        <button class="chip" data-cat="infra">Infra <span class="chip-count">11</span></button>
         <button class="chip" data-cat="arch">Arch <span class="chip-count">10</span></button>
         <button class="chip" data-cat="ai" data-overflow="1" hidden>AI <span class="chip-count">9</span></button>
         <button class="chip" data-cat="frontend" data-overflow="1" hidden>Frontend <span class="chip-count">7</span></button>
@@ -63,6 +63,13 @@
 
     <section class="section month" data-month="2027-01">
       <div class="section-title">2027 年 1 月 <span class="count"></span></div>
+      <div class="card" data-cat="infra" data-diff="基礎"
+           data-search="ssh が切れただけなのに、なぜサーバーで流していた処理まで止まってしまうのか？ ssh が切れると擬似端末のハングアップが sighup としてシェルに届き、シェルが &amp; で裏に回したジョブにも転送するため処理が止まる。nohup・disown・tmux はそれぞれ別の段でこの連鎖を断つ。" data-terms="SIGHUP / 擬似端末（pty） / セッション / プロセスグループ / nohup / disown">
+        <h3><a href="2027-01-02.html">ssh が切れただけなのに、なぜサーバーで流していた処理まで止まってしまうのか？</a></h3>
+        <div class="summary">ssh が切れると擬似端末のハングアップが SIGHUP としてシェルに届き、シェルが &amp; で裏に回したジョブにも転送するため処理が止まる。nohup・disown・tmux はそれぞれ別の段でこの連鎖を断つ。</div>
+        <div class="term-hit"></div>
+        <div class="meta"><span class="tag tag-infra">Infra</span><span>🌿 基礎</span><span>⏱ 約 7 分</span><span>2027-01-02</span></div>
+      </div>
       <div class="card" data-cat="db" data-diff="基礎"
            data-search="2038 年問題は古い 32 ビット機の話のはずなのに、なぜ 64 ビットの mysql は 2040 年の日付を拒否するのか？ mysql の timestamp 列は 64 ビットサーバーでも 4 バイトの秒数で保存されるため、2038-01-19 03:14:07 utc を超える満了日や有効期限は strict モードでエラー、非 strict では 0000-00-00 に化ける。" data-terms="Unix 時間 / time_t / 符号付き 32 ビット整数 / オーバーフロー / TIMESTAMP 型（MySQL） / strict モード">
         <h3><a href="2027-01-01.html">2038 年問題は古い 32 ビット機の話のはずなのに、なぜ 64 ビットの MySQL は 2040 年の日付を拒否するのか？</a></h3>

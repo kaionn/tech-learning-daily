@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tech Learning Daily — ssh が切れただけなのに、なぜサーバーで流していた処理まで止まってしまうのか？</title>
+  <meta name="description" content="ssh が切れると端末のハングアップが SIGHUP としてシェルに届き、シェルが全ジョブへ転送するので、&amp; で裏に回した処理も止まる。nohup・disown・tmux はそれぞれ別の段でこの連鎖を断つ。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tech Learning Daily">
+  <meta property="og:title" content="Tech Learning Daily — ssh が切れただけなのに、なぜサーバーで流していた処理まで止まってしまうのか？">
+  <meta property="og:description" content="ssh が切れると端末のハングアップが SIGHUP としてシェルに届き、シェルが全ジョブへ転送するので、&amp; で裏に回した処理も止まる。nohup・disown・tmux はそれぞれ別の段でこの連鎖を断つ。">
+  <meta property="og:url" content="https://tech-learn.kaion-lab.com/archive/2027-01-02.html">
+  <meta property="og:image" content="https://tech-learn.kaion-lab.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="alternate" type="application/atom+xml" title="Tech Learning Daily" href="../feed.xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tech Learning Daily</h1>
+      <div class="date">2027-01-02 (Sat) — 第 169 号</div>
+      <div class="tagline">AI が毎朝届ける、ソフトウェア技術の基礎解説</div>
+    </header>
+
+    <article class="article">
+      <div class="meta-bar">
+        <span class="tag tag-infra">Infra</span>
+        <span class="difficulty">🌿 基礎</span>
+        <span class="read-time">⏱ 約 7 分</span>
+      </div>
+      <h2 class="article-title">ssh が切れただけなのに、なぜサーバーで流していた処理まで止まってしまうのか？</h2>
+      <p class="lead">サーバーに ssh で入り、時間のかかるデータ移行スクリプトを <code>&amp;</code> 付きで裏に回した。カフェの Wi-Fi が一瞬切れて再接続すると、スクリプトは途中で死んでいる。裏に回したのだから端末とは無関係に動き続けるはずではなかったのか。プロセスを殺したのは誰なのか。</p>
+
+      <div class="tldr">
+        <div class="box-title">🎯 3 行まとめ</div>
+        <ul>
+          <li>ssh が切れると擬似端末が閉じ、その端末を握るシェルに「回線が切れた」を意味する <code>SIGHUP</code> が届く。<code>SIGHUP</code> の既定動作はプロセスの終了である。</li>
+          <li>対話シェルは死ぬ前に、<code>&amp;</code> で裏に回したジョブも含めて全ジョブへ <code>SIGHUP</code> を転送する。犯人は OS ではなくシェルのこの転送であることが多い。</li>
+          <li><code>nohup</code> は受け取る側で無視し、<code>disown</code> は転送リストから外し、<code>tmux</code> はそもそも ssh の端末にぶら下がらない。断つ段がそれぞれ違う。</li>
+        </ul>
+      </div>
+
+      <section class="body-section">
+        <h3>プロセスは「セッション」と「端末」にぶら下がっている</h3>
+        <p>ssh でログインすると、sshd は <strong>擬似端末</strong>（pty。物理的な端末の代わりにソフトウェアが用意する仮想の端末）を 1 つ作り、その端末を持つ新しい <strong>セッション</strong>（同じセッション ID を共有するプロセスの集まり）の中でログインシェルを起動する。ログインシェルはこのセッションを作った <strong>セッションリーダー</strong>にあたる。セッションリーダーが最初に開いた端末が、そのセッション全員の <strong>制御端末</strong>になる。</p>
+        <p>シェルの中で打ったコマンドは、それぞれ <strong>プロセスグループ</strong>（ジョブ。パイプでつないだコマンド群は 1 グループになる）としてまとめられる。端末の前面で入力を受け取れるフォアグラウンドジョブは同時に 1 つだけで、<code>&amp;</code> を付けたものはバックグラウンドジョブになる。ただしバックグラウンドジョブも同じセッションの一員であり、同じ制御端末にぶら下がっている点は変わらない。</p>
+        <pre class="diagram">  sshd
+   │ 擬似端末 /dev/pts/3 を作る
+   ▼
+  ┌ セッション（制御端末 pts/3）───┐
+  │                                │
+  │  bash  ← セッションリーダー    │
+  │   │                            │
+  │   ├ [1] ./migrate.sh &amp;  裏     │
+  │   └ [2] tail -f log     前面   │
+  └────────────────────────────────┘
+   ▲
+   │ 回線断 → pts/3 がハングアップ
+   │ → bash に SIGHUP
+   │ → bash が [1][2] に SIGHUP 転送</pre>
+      </section>
+
+      <section class="body-section">
+        <h3>回線断は SIGHUP という「電話が切れた」の合図になる</h3>
+        <p><code>SIGHUP</code> の HUP は hang up（電話を切る）の略で、モデム経由で端末をつないでいた時代の名残である。POSIX は、制御端末で回線切断が検出されたら制御プロセスに <code>SIGHUP</code> を送り、それ以降の端末への書き込みは <code>EIO</code> エラーにすると定めている。ssh では sshd が擬似端末を閉じることが、この回線切断にあたる。</p>
+        <p><code>SIGHUP</code> の既定動作は終了（Term）なので、何も対策していないシェルはここで死ぬ。問題は死ぬ直前の振る舞いだ。bash のマニュアルには「対話シェルは終了する前に、実行中・停止中を問わず全ジョブに <code>SIGHUP</code> を再送する」とあり、停止中のジョブには <code>SIGCONT</code> も送って確実に受け取らせる。<code>&amp;</code> で裏に回した <code>migrate.sh</code> はこの転送を受け取り、既定動作に従って終了する。裏に回しても、シェルのジョブ表に載っている限り連絡網からは外れていない。</p>
+        <p>シェル以外にもカーネル側の経路がある。セッションリーダーが終了すると、制御端末のフォアグラウンドのプロセスグループに <code>SIGHUP</code> が送られる。さらに親を失って孤立したプロセスグループに停止中のメンバーがいれば、<code>SIGHUP</code> と <code>SIGCONT</code> が送られる。一時停止（<code>Ctrl+Z</code>）したまま放置したジョブは、こちらの経路でも止まる。</p>
+      </section>
+
+      <div class="analogy">
+        <div class="box-title">🍱 たとえるなら</div>
+        <p>シェルは班長で、ジョブ表は班の緊急連絡網である。現場（ssh 回線）が閉鎖されたと本部から班長に電話が来ると、班長は帰る前に連絡網の全員へ「撤収」と電話する。別の部屋で作業していた班員（バックグラウンドジョブ）も連絡網に載っている限り撤収する。<code>disown</code> は連絡網から名前を消すこと、<code>nohup</code> は本人が「撤収の電話には出ない」と決めておくことにあたる。</p>
+      </div>
+
+      <section class="body-section">
+        <h3>意外な事実: exit で抜けると生き残ることがある</h3>
+        <p>ここまでの話から「ログアウトすれば裏のジョブは必ず死ぬ」と思いがちだ。しかし bash の場合、回線断ではなく自分で <code>exit</code> を打って抜けたときは、既定では裏のジョブに <code>SIGHUP</code> を送らない。送るのは <code>shopt -s huponexit</code> を設定したときだけで、このオプションの既定値は off である。実行中のバックグラウンドジョブは、フォアグラウンドでも停止中でもないので、カーネル側の経路にも引っかからない。</p>
+        <p>つまり bash では「同じ <code>&amp;</code> のジョブが、<code>exit</code> なら生き残り、Wi-Fi 断なら死ぬ」という非対称が起きる。一方 Mac の既定シェルである zsh は <code>HUP</code> オプションが既定で有効で、シェルが終了するとき実行中のジョブに <code>SIGHUP</code> を送る。同じ操作の結果がシェルの種類と設定で変わるので、「前は大丈夫だった」は当てにならない。また生き残ったとしても、標準出力が閉じた端末を向いたままなら書き込みはエラーになり、出力処理の作りによってはそこで落ちる。</p>
+      </section>
+
+      <section class="body-section">
+        <h3>nohup・disown・tmux は別々の段で連鎖を断つ</h3>
+        <p><code>nohup</code> は受け取る側の対策である。GNU coreutils の <code>nohup</code> は、ハングアップシグナルを無視する設定にしてからコマンドを実行する。標準出力が端末なら <code>nohup.out</code>（書けなければ <code>$HOME/nohup.out</code>）に追記し、標準入力が端末なら読めないファイルに付け替える。端末が消えた後の読み書きで落ちないよう、入出力も端末から外すわけだ。ただし <code>nohup</code> 自体は裏に回さないので、<code>&amp;</code> は別途必要になる。</p>
+        <pre class="code">nohup ./migrate.sh &gt; migrate.log 2&gt;&amp;1 &amp;</pre>
+        <p><code>disown</code> は送る側の対策である。すでに <code>&amp;</code> で走らせてしまったジョブをシェルのジョブ表から外すと、シェルは転送先を知らなくなる。bash の <code>disown -h</code> はジョブ表に残したまま「<code>SIGHUP</code> は送らない」印だけを付ける。走らせた後で気づいたときに使える手だが、出力は端末を向いたままである点に注意する。</p>
+        <p><code>tmux</code> は構造ごと変える。tmux はサーバーとクライアントが別プロセスで、ソケット経由で通信する。作業用のシェルは tmux サーバーが用意した端末の上で動き、ssh の擬似端末にぶら下がっているのはクライアントだけだ。回線が切れて死ぬのはクライアントで、セッションは残り、再接続後に <code>tmux attach</code> で戻れる。途中経過を後から眺めたい長時間作業では、この方式が最も扱いやすい。</p>
+      </section>
+
+      <div class="practical">
+        <div class="box-title">💼 実務でどう出会うか</div>
+        <p>踏み台経由で本番サーバーに入り、<code>rails db:migrate</code> やデータ補正スクリプトを手で流す場面が典型である。途中で回線が切れるとスクリプトはトランザクションの途中や、複数トランザクションの何本目かで止まり、どこまで適用されたかを調べる羽目になる。長時間の手作業は最初から <code>tmux</code> の中で始めるのを習慣にする。恒常的に動かし続けるプロセスなら、端末から切り離す工夫を重ねるより systemd のサービスやジョブ基盤に載せる方が、再起動やログ収集まで面倒を見てもらえる。</p>
+      </div>
+
+      <div class="hands-on">
+        <div class="box-title">⌨️ 手を動かす（5 分）</div>
+        <p>Mac のターミナルで、対策なし・<code>nohup</code>・<code>disown</code> の 3 つの <code>sleep</code> を裏に回し、ウィンドウを閉じて（＝端末をハングアップさせて）どれが生き残るかを確かめる。まず 1 つ目のウィンドウで次を実行する。</p>
+        <pre class="code">cd /tmp
+sleep 1001 &amp;
+nohup sleep 1002 &amp;
+sleep 1003 &amp; disown
+ps -o pid,pgid,tty,command -ax | grep '[s]leep 100'</pre>
+        <p>3 つとも同じ <code>ttys</code> 番号に属していることを確認したら、そのウィンドウを ⌘W で閉じる（実行中のプロセスがあると確認ダイアログが出るので「終了」を選ぶ）。新しいウィンドウで次を実行する。</p>
+        <pre class="code">ps -o pid,pgid,tty,command -ax | grep '[s]leep 100'
+pkill -f 'sleep 100'   # 後片付け</pre>
+        <p><code>sleep 1001</code> は消え、<code>sleep 1002</code> と <code>sleep 1003</code> は残り、TTY 欄はもう元の <code>ttys</code> 番号を指していないはずだ。<code>/tmp/nohup.out</code> が作られていることも確認できる。</p>
+      </div>
+
+      <div class="misconceptions">
+        <div class="box-title">🙅 よくある誤解</div>
+        <ul>
+          <li><span class="wrong">&amp; を付ければ端末と無関係に動く</span> — <code>&amp;</code> はフォアグラウンドを譲るだけで、ジョブは同じセッションとシェルのジョブ表に残る。回線断ではシェルから <code>SIGHUP</code> が転送される。</li>
+          <li><span class="wrong">nohup を付ければ何でも切断に耐える</span> — <code>nohup</code> は起動時に <code>SIGHUP</code> を無視する設定にするだけである。プログラムが自分で <code>SIGHUP</code> のハンドラを設定し直せば、その設定が優先される（設定再読み込みなどに <code>SIGHUP</code> を使うデーモンは珍しくない）。</li>
+          <li><span class="wrong">ログアウトすると裏のジョブは必ず死ぬ</span> — bash で <code>exit</code> した場合、<code>huponexit</code> が off（既定）なら実行中のバックグラウンドジョブに <code>SIGHUP</code> は送られない。死ぬかどうかは抜け方・シェル・設定で変わる。</li>
+        </ul>
+      </div>
+
+      <div class="glossary">
+        <div class="box-title">📖 用語ミニ辞典</div>
+        <dl>
+          <dt>SIGHUP</dt><dd>制御端末の回線断や制御プロセスの終了を知らせるシグナル。既定動作はプロセスの終了。</dd>
+          <dt>擬似端末（pty）</dt><dd>sshd やターミナルアプリがソフトウェアで用意する仮想の端末。閉じると回線断として扱われる。</dd>
+          <dt>セッション</dt><dd>同じセッション ID を共有するプロセスの集まり。全員が 1 つの制御端末を共有する。</dd>
+          <dt>プロセスグループ</dt><dd>シェルがジョブとして扱うプロセスの単位。前面に立てるのは同時に 1 グループだけ。</dd>
+          <dt>nohup</dt><dd>ハングアップシグナルを無視する設定でコマンドを起動し、端末向けの入出力を付け替えるコマンド。</dd>
+          <dt>disown</dt><dd>ジョブをシェルのジョブ表から外し、シェル終了時の <code>SIGHUP</code> 転送の対象から除くシェル組み込みコマンド。</dd>
+        </dl>
+      </div>
+
+      <div class="further-reading">
+        <div class="box-title">🔗 もっと深く</div>
+        <ul>
+          <li><a href="https://www.gnu.org/software/bash/manual/html_node/Signals.html">Bash Reference Manual: Signals</a> — 対話シェルが SIGHUP を全ジョブに再送する仕様と、disown・huponexit の関係が数段落で書かれている。</li>
+          <li><a href="https://man7.org/linux/man-pages/man7/credentials.7.html">credentials(7) — Linux manual page</a> — セッション・プロセスグループ・制御端末・フォアグラウンドジョブの定義がまとまっている。</li>
+          <li><a href="https://man7.org/linux/man-pages/man3/exit.3.html">exit(3) — Linux manual page</a> — セッションリーダー終了時にカーネル側から送られる SIGHUP と、孤立プロセスグループの扱いが読める。</li>
+          <li><a href="https://man7.org/linux/man-pages/man1/tmux.1.html">tmux(1) — Linux manual page</a> — サーバーとクライアントの分離、ssh 切断に耐えるセッションの説明が冒頭にある。</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- recent:start -->
+    <!-- recent:end -->
+
+    <footer>
+      <p>Generated by Claude Code (GitHub Actions)</p>
+      <a href="./" class="archive-link">過去の記事</a>
+    </footer>
+  </div>
+</body>
+</html>
